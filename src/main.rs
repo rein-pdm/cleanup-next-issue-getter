@@ -1,5 +1,6 @@
 //! Print the next open GitHub issue to clean up for rein project cleanup.
 
+mod error;
 mod github;
 mod pick;
 mod state;
@@ -33,7 +34,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<Output, String> {
+fn run(args: &[String]) -> Result<Output, error::Error> {
     let targets = args.iter().map(|a| target::normalize(a)).collect::<Result<Vec<_>, _>>()?;
     let state_file = state::open()?;
     let seen = state::read(&state_file)?;
