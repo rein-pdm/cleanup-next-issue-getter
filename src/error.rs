@@ -13,6 +13,8 @@ pub enum Error {
     NoHome,
     /// A file or folder could not be used.
     Io { path: String, cause: io::Error },
+    /// The run file or state file exists but is not a regular file, such as a folder or a FIFO.
+    NotFile { path: String },
     /// The run file has a modification time after now.
     FutureMtime { path: String },
     /// The system clock is before 1970.
@@ -40,6 +42,7 @@ impl Error {
             Error::BadTarget { .. } => "E_BAD_TARGET",
             Error::NoHome => "E_NO_HOME",
             Error::Io { .. } => "E_IO",
+            Error::NotFile { .. } => "E_NOT_FILE",
             Error::FutureMtime { .. } => "E_RUN_FILE_FUTURE",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
@@ -57,6 +60,7 @@ impl fmt::Display for Error {
             Error::BadTarget { target } => (format!("bad target {target:?}, use owner, owner/repo or a GitHub URL"), None),
             Error::NoHome => ("HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE".to_string(), None),
             Error::Io { path, cause } => (format!("could not use {path}, check its permissions and free disk space"), Some(cause.to_string())),
+            Error::NotFile { path } => (format!("{path} is not a regular file, move it or delete it"), None),
             Error::FutureMtime { path } => (format!("{path} has a modification time in the future, check the system clock and the file time"), None),
             Error::Clock { cause } => ("system clock is before 1970, set the system clock".to_string(), Some(cause.to_string())),
             Error::NotObject { path, what, detail } => (
@@ -97,6 +101,11 @@ mod tests {
                 Error::Io { path: "/p".into(), cause: io::Error::other("denied") },
                 "E_IO",
                 "could not use /p, check its permissions and free disk space (E_IO): denied".to_string(),
+            ),
+            (
+                Error::NotFile { path: "/r".into() },
+                "E_NOT_FILE",
+                "/r is not a regular file, move it or delete it (E_NOT_FILE)".to_string(),
             ),
             (
                 Error::FutureMtime { path: "/r".into() },

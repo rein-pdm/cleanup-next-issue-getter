@@ -39,9 +39,19 @@ pub fn open() -> Result<PathBuf, Error> {
     Ok(file)
 }
 
+/// Reject an existing path that is not a regular file. A FIFO would block the read forever.
+/// A metadata error is left to the read, which reports it.
+fn check_regular_file(path: &Path) -> Result<(), Error> {
+    match fs::metadata(path) {
+        Ok(m) if !m.is_file() => Err(Error::NotFile { path: path.display().to_string() }),
+        _ => Ok(()),
+    }
+}
+
 /// The day in the run file, or `None` when no run is active. Only a missing
 /// run file means no run. Other errors are returned.
 fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
+    check_regular_file(path)?;
     // Read before the age check, so a file that cannot be read is an error at any age.
     let read = fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
     let (text, modified) = match read {
@@ -60,6 +70,7 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
 /// Read a state file. It must hold one JSON object.
 /// `what` names the record in the error, such as `record of cleaned issues`.
 pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
+    check_regular_file(path)?;
     let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
     let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), what, detail };
     match serde_json::from_str::<Value>(&text) {
