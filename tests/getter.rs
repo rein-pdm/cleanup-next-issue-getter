@@ -39,6 +39,17 @@ impl Sandbox {
         Sandbox { dir }
     }
 
+    /// The getter with the stub gh and this folder's state.
+    fn command(&self, args: &[&str]) -> Command {
+        let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"));
+        cmd.args(args)
+            .env("PATH", path)
+            .env("STUB_JSON", self.dir.join("issues.json"))
+            .env("REIN_PROJECT_CLEANUP_STATE", self.dir.join("state"));
+        cmd
+    }
+
     fn run_file(&self) -> PathBuf {
         self.dir.join("state/run")
     }
@@ -48,12 +59,7 @@ impl Sandbox {
         fs::write(self.dir.join("state/2000-01-01.json"), state).unwrap();
         let json = self.dir.join("issues.json");
         fs::write(&json, issues).unwrap();
-        let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"));
-        cmd.args(args)
-            .env("PATH", path)
-            .env("STUB_JSON", &json)
-            .env("REIN_PROJECT_CLEANUP_STATE", self.dir.join("state"));
+        let mut cmd = self.command(args);
         if fail {
             cmd.env("STUB_FAIL", "1");
         }
@@ -136,6 +142,9 @@ fn no_arguments_exit_2() {
     let s = Sandbox::new();
     let out = s.run("{}", "[]", &[], false);
     assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("cleanup-next-issue-getter: no target given"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_USAGE)"));
 }
 
 #[test]
@@ -144,6 +153,16 @@ fn bad_target_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["version=v0.5.0"], false);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_BAD_TARGET)"));
+}
+
+#[test]
+fn gh_bad_json_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.run("{}", "not json", &["o"], false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_GH_PARSE)"));
 }
 
 #[test]
@@ -152,6 +171,25 @@ fn gh_failure_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["o"], true);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"));
+}
+
+#[test]
+fn missing_home_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.command(&["o"]).env_remove("REIN_PROJECT_CLEANUP_STATE").env_remove("HOME").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_NO_HOME)"));
+}
+
+#[test]
+fn non_object_state_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.run("[]", "[]", &["o"], false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_STATE_NOT_OBJECT)"));
 }
 
 /// A run file error exits 1, prints nothing to stdout and names the run file.
@@ -160,6 +198,7 @@ fn assert_run_file_error(out: &Output, run: &Path) {
     assert!(out.stdout.is_empty());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains(&run.display().to_string()), "stderr: {err}");
+    assert!(err.contains("(E_IO)"), "stderr: {err}");
 }
 
 #[test]

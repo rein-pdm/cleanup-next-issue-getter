@@ -1,3 +1,4 @@
+use crate::error::Error;
 use serde::Deserialize;
 use std::process::{Command, Stdio};
 
@@ -20,22 +21,21 @@ struct Label {
 const WIP_PREFIX: &str = "🚧 Work in progress";
 
 /// Run `gh` and return its stdout, or an error when it fails.
-fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
     let out = Command::new("gh")
         .args(args)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|_| format!("cleanup-next-issue-getter: gh failed for target {target}"))?;
+        .map_err(|e| Error::GhSpawn { target: target.to_string(), cause: e })?;
     if !out.status.success() {
-        return Err(format!("cleanup-next-issue-getter: gh failed for target {target}"));
+        return Err(Error::GhExit { target: target.to_string(), status: out.status });
     }
     Ok(out.stdout)
 }
 
 /// The open issues of one target, in gh's order, without a design under discussion.
 /// An issue labelled `wip` or `design`, or whose body starts with the WIP line, is skipped.
-pub fn list_open_issues(target: &str) -> Result<Vec<String>, String> {
-    let fail = || format!("cleanup-next-issue-getter: gh failed for target {target}");
+pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
     let fields = "url,labels,body";
     let out = if target.contains('/') {
         gh(&["issue", "list", "-R", target, "--state", "open", "--limit", "1000", "--json", fields], target)?
@@ -45,7 +45,8 @@ pub fn list_open_issues(target: &str) -> Result<Vec<String>, String> {
     let rows: Vec<IssueRow> = if out.iter().all(u8::is_ascii_whitespace) {
         Vec::new()
     } else {
-        serde_json::from_slice(&out).map_err(|_| fail())?
+        serde_json::from_slice(&out)
+            .map_err(|e| Error::GhParse { target: target.to_string(), line: e.line(), column: e.column() })?
     };
     Ok(rows
         .into_iter()

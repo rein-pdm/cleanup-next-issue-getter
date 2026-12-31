@@ -1,3 +1,4 @@
+use crate::error::Error;
 use serde_json::{Map, Value};
 use std::{
     env, fs, io,
@@ -7,36 +8,33 @@ use std::{
 
 pub type Json = Map<String, Value>;
 
-pub fn home() -> PathBuf {
-    env::var("HOME").map(PathBuf::from).unwrap_or_default()
+pub fn home() -> Result<PathBuf, Error> {
+    env::var("HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(Error::NoHome)
 }
 
 /// Open today's state file, creating it when missing. The day comes from the
 /// run file while the run is active, the same as the pr-pick state folder.
-pub fn open() -> Result<PathBuf, String> {
-    let dir = env::var("REIN_PROJECT_CLEANUP_STATE")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config/rein/project-cleanup"));
-    fs::create_dir_all(&dir).map_err(|e| format!("cleanup-next-issue-getter: {}: {e}", dir.display()))?;
+pub fn open() -> Result<PathBuf, Error> {
+    let dir = match env::var("REIN_PROJECT_CLEANUP_STATE").ok().filter(|v| !v.is_empty()) {
+        Some(v) => PathBuf::from(v),
+        None => home()?.join(".config/rein/project-cleanup"),
+    };
+    fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| format!("cleanup-next-issue-getter: clock: {e}"))?
+        .map_err(|source| Error::Clock { cause: source })?
         .as_secs();
     let mut day = utc_day(now);
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
     let run = dir.join("run");
-    if let Some(d) = run_day(&run, Duration::from_secs(360 * 60))
-        .map_err(|e| format!("cleanup-next-issue-getter: {}: {e}", run.display()))?
-    {
+    if let Some(d) = run_day(&run, Duration::from_secs(360 * 60)).map_err(|e| Error::io(&run, e))? {
         day = d;
     }
 
     let file = dir.join(format!("{day}.json"));
     if !file.exists() {
-        fs::write(&file, "{}").map_err(|e| format!("cleanup-next-issue-getter: {}: {e}", file.display()))?;
+        fs::write(&file, "{}").map_err(|e| Error::io(&file, e))?;
     }
     Ok(file)
 }
@@ -67,11 +65,13 @@ fn run_day(path: &Path, limit: Duration) -> io::Result<Option<String>> {
 }
 
 /// Read a state file. It must hold one JSON object.
-pub fn read(path: &Path) -> Result<Json, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("cleanup-next-issue-getter: {}: {e}", path.display()))?;
+pub fn read(path: &Path) -> Result<Json, Error> {
+    let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), detail };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => Ok(map),
-        _ => Err(format!("cleanup-next-issue-getter: {} is not a JSON object", path.display())),
+        Ok(_) => Err(not_object("expected a JSON object".to_string())),
+        Err(e) => Err(not_object(format!("line {} column {}", e.line(), e.column()))),
     }
 }
 
