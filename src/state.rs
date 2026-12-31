@@ -63,7 +63,7 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     if age >= limit {
         return Ok(None);
     }
-    let d = text.trim();
+    let d = text.trim_end_matches('\n');
     if d.is_empty() {
         return Ok(None);
     }
