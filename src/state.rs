@@ -53,9 +53,11 @@ fn modified_within(path: &Path, limit: Duration) -> Result<bool, Error> {
 /// Read a state file. It must hold one JSON object.
 pub fn read(path: &Path) -> Result<Json, Error> {
     let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), detail };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => Ok(map),
-        _ => Err(Error::NotObject { path: path.display().to_string() }),
+        Ok(_) => Err(not_object("expected a JSON object".to_string())),
+        Err(e) => Err(not_object(format!("line {} column {}", e.line(), e.column()))),
     }
 }
 

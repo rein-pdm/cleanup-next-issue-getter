@@ -26,9 +26,9 @@ fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         .args(args)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|_| Error::Gh { target: target.to_string() })?;
+        .map_err(|e| Error::Gh { target: target.to_string(), detail: e.to_string() })?;
     if !out.status.success() {
-        return Err(Error::Gh { target: target.to_string() });
+        return Err(Error::Gh { target: target.to_string(), detail: out.status.to_string() });
     }
     Ok(out.stdout)
 }
@@ -46,7 +46,7 @@ pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
         Vec::new()
     } else {
         serde_json::from_slice(&out)
-            .map_err(|e| Error::GhParse { target: target.to_string(), detail: e.to_string() })?
+            .map_err(|e| Error::GhParse { target: target.to_string(), detail: format!("line {} column {}", e.line(), e.column()) })?
     };
     Ok(rows
         .into_iter()
