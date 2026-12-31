@@ -60,6 +60,21 @@ mod tests {
             (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "cleanup-next-issue-getter: bad target x (E_BAD_TARGET)"),
             (Error::NoHome, "E_NO_HOME", "cleanup-next-issue-getter: HOME is not set or is empty (E_NO_HOME)"),
             (
+                Error::Io { path: "/p".into(), detail: "denied".into() },
+                "E_IO",
+                "cleanup-next-issue-getter: could not use /p (E_IO): denied",
+            ),
+            (
+                Error::Clock { detail: "early".into() },
+                "E_CLOCK",
+                "cleanup-next-issue-getter: system clock is before 1970 (E_CLOCK): early",
+            ),
+            (
+                Error::NotObject { path: "/s".into(), detail: "expected a JSON object".into() },
+                "E_STATE_NOT_OBJECT",
+                "cleanup-next-issue-getter: /s is not a valid state file (E_STATE_NOT_OBJECT): expected a JSON object",
+            ),
+            (
                 Error::Gh { target: "o".into(), detail: "exit status: 1".into() },
                 "E_GH",
                 "cleanup-next-issue-getter: could not run gh for o (E_GH): exit status: 1",
