@@ -5,7 +5,7 @@ mod target;
 
 use cleanup_next_issue_getter::{error, github, state};
 use serde::Serialize;
-use std::{env, process::ExitCode};
+use std::{env, io::Write, process::ExitCode};
 
 #[derive(Serialize)]
 struct Output {
@@ -50,27 +50,45 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
         "its recorded outcomes are lost",
     )?;
 
-    // Run the gh calls in parallel. Join them in target order, so the first failed target wins.
-    let lists = std::thread::scope(|s| {
-        let handles: Vec<_> = targets
-            .iter()
-            .map(|t| {
-                let call = move || github::list_open_issues(t);
-                (t, std::thread::Builder::new().spawn_scoped(s, call))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|(t, h)| match h {
+    // Run the gh calls in parallel, a few at a time: many targets would run out of file
+    // descriptors and hit the GitHub search rate limit.
+    let mut lists = Vec::new();
+    for batch in targets.chunks(4) {
+        std::thread::scope(|s| {
+            let handles: Vec<_> = batch
+                .iter()
+                .map(|t| {
+                    let call = move || github::list_open_issues(t);
+                    (t, std::thread::Builder::new().spawn_scoped(s, call))
+                })
+                .collect();
+            lists.extend(handles.into_iter().map(|(t, h)| match h {
                 Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
-                // No thread for this target, so run its call here.
-                Err(_) => github::list_open_issues(t),
-            })
-            .collect::<Vec<_>>()
-    });
+                Err(e) => {
+                    // A closed stderr must not fail the run.
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "cleanup-next-issue-getter: no thread for {t}, running its gh call alone: {e}"
+                    );
+                    github::list_open_issues(t)
+                }
+            }));
+        });
+    }
     let mut urls = Vec::new();
+    let mut errors = Vec::new();
     for list in lists {
-        urls.extend(list?);
+        match list {
+            Ok(found) => urls.extend(found),
+            Err(e) => errors.push(e),
+        }
+    }
+    // Every failed target gets its line, in target order. `main` prints the returned one.
+    if let Some(last) = errors.pop() {
+        for e in errors {
+            let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+        }
+        return Err(last);
     }
 
     Ok(match pick::next(&urls, &seen) {

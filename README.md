@@ -36,7 +36,7 @@ When no issue is left, the output is `{ "issue": "-", "retry": false, "none": tr
 
 ## Error codes
 
-A failed run prints one stderr line with a stable code, listed in [`src/error.rs`](src/error.rs).
+A failed run prints one stderr line per failure with a stable code, listed in [`src/error.rs`](src/error.rs).
 
 ## Requirements
 

@@ -213,7 +213,7 @@ fn pick_follows_target_order_not_finish_order() {
 }
 
 #[test]
-fn first_failed_target_in_target_order_is_reported() {
+fn every_failed_target_is_reported_in_target_order() {
     let s = Sandbox::new();
     s.write_target("o1", vec![]);
     s.write_target("o2", vec![]);
@@ -233,7 +233,43 @@ fn first_failed_target_in_target_order_is_reported() {
         let block = format!("gh messages for {t}:\nboom {t}\n");
         assert!(err.contains(&block), "stderr: {err}");
     }
-    assert!(!err.contains("gh failed for o2"), "stderr: {err}");
+    let first = err.find("gh failed for o1").unwrap();
+    let second = err.find("gh failed for o2, see").expect("o2 line");
+    assert!(first < second, "stderr: {err}");
+}
+
+#[test]
+fn more_targets_than_one_batch_are_all_listed_in_order() {
+    let s = Sandbox::new();
+    let targets: Vec<String> = (0..10).map(|n| format!("o{n}")).collect();
+    for (n, t) in targets.iter().enumerate() {
+        let url = format!("https://github.com/{t}/r/issues/{n}");
+        s.write_target(t, vec![issue(&url, &[], "")]);
+    }
+    // Every target but the last is done, so the pick proves that all batches were read.
+    let seen: serde_json::Map<String, serde_json::Value> = (0..9)
+        .map(|n| {
+            (
+                format!("https://github.com/o{n}/r/issues/{n}"),
+                "done".into(),
+            )
+        })
+        .collect();
+    fs::write(
+        s.dir.join("state/2000-01-01.json"),
+        serde_json::Value::Object(seen).to_string(),
+    )
+    .unwrap();
+    let calls = s.dir.join("calls");
+    let args: Vec<&str> = targets.iter().map(String::as_str).collect();
+    let out = s
+        .target_command(&args)
+        .env("STUB_CALLS", &calls)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(stdout(&out)["issue"], "https://github.com/o9/r/issues/9");
+    assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 10);
 }
 
 #[test]
@@ -351,7 +387,7 @@ fn gh_failure_exits_1_with_no_stdout() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains(
-            "gh messages for o:\ngh printed no message\ncleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
+            "gh messages for o:\ngh printed no message, run `gh auth status` and run again\ncleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
         ),
         "stderr: {err}"
     );

@@ -110,7 +110,12 @@ impl fmt::Display for Error {
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (
-                format!("could not run gh for {target}, gh must be installed and on PATH"),
+                match cause.kind() {
+                    io::ErrorKind::NotFound => {
+                        format!("could not run gh for {target}, gh must be installed and on PATH")
+                    }
+                    _ => format!("could not run gh for {target}, fix the cause and run again"),
+                },
                 Some(cause.to_string()),
             ),
             Error::GhExit { target, status } => (
@@ -204,6 +209,18 @@ mod tests {
             assert_eq!(err.code(), code);
             assert_eq!(err.to_string(), line);
         }
+    }
+
+    #[test]
+    fn install_advice_is_only_for_a_missing_gh() {
+        let spawn = Error::GhSpawn {
+            target: "o".into(),
+            cause: io::Error::other("too many open files"),
+        };
+        assert_eq!(
+            spawn.to_string(),
+            "could not run gh for o, fix the cause and run again (E_GH_SPAWN): too many open files"
+        );
     }
 
     #[test]

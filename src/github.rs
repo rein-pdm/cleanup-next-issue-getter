@@ -34,7 +34,7 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
     if !out.stderr.is_empty() || !out.status.success() {
         let mut block = format!("gh messages for {target}:\n").into_bytes();
         if out.stderr.is_empty() {
-            block.extend_from_slice(b"gh printed no message");
+            block.extend_from_slice(b"gh printed no message, run `gh auth status` and run again");
         }
         block.extend_from_slice(&out.stderr);
         if !block.ends_with(b"\n") {
