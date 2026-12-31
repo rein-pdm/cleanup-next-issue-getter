@@ -2,7 +2,8 @@ use std::{fmt, io, path::Path, process::ExitStatus, time::SystemTimeError};
 
 /// Every failure of a run. `code` is stable; `Display` is the one stderr line.
 /// `detail` never holds issue data, only error text or a position.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     BadTarget { target: String },
     NoHome,
@@ -14,6 +15,8 @@ pub enum Error {
     GhExit { target: String, status: ExitStatus },
     GhParse { target: String, cause: serde_json::Error },
 }
+
+impl std::error::Error for Error {}
 
 impl Error {
     pub fn io(path: &Path, cause: io::Error) -> Self {
@@ -41,11 +44,11 @@ impl fmt::Display for Error {
             Error::Io { path, cause } => (format!("could not use {path}"), Some(cause.to_string())),
             Error::Clock { .. } => ("system clock is before 1970, set the system clock".to_string(), None),
             Error::NotObject { path, detail } => (
-                format!("{path}, today's record of cleaned issues, is not a valid state file, fix it, or delete it to start today's record again (today's recorded outcomes are lost)"),
+                format!("{path} is not a valid record of today's cleaned issues. Fix the file, or delete it (today's recorded outcomes are lost)"),
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (format!("could not run gh for {target}, gh must be installed and on PATH"), Some(cause.to_string())),
-            Error::GhExit { target, .. } => (format!("gh failed for {target}, see the gh message above"), None),
+            Error::GhExit { target, status } => (format!("gh failed for {target}, see the gh message above"), Some(status.to_string())),
             Error::GhParse { target, cause } => (
                 format!("gh output for {target} is not valid JSON"),
                 Some(format!("line {} column {}", cause.line(), cause.column())),
@@ -85,7 +88,7 @@ mod tests {
             (
                 Error::NotObject { path: "/s".into(), detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "/s, today's record of cleaned issues, is not a valid state file, fix it, or delete it to start today's record again (today's recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid record of today's cleaned issues. Fix the file, or delete it (today's recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
                 Error::GhSpawn { target: "o".into(), cause: io::Error::new(io::ErrorKind::NotFound, "no such file") },
@@ -95,7 +98,7 @@ mod tests {
             (
                 Error::GhExit { target: "o".into(), status: exit() },
                 "E_GH",
-                "gh failed for o, see the gh message above (E_GH)".to_string(),
+                "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
             (
                 Error::GhParse { target: "o".into(), cause: parse() },
