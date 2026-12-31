@@ -1,4 +1,4 @@
-use std::{fmt, io, path::Path, time::SystemTimeError};
+use std::{fmt, io, path::Path, process::ExitStatus, time::SystemTimeError};
 
 /// Every failure of a run. `code` is stable; `Display` is the one stderr line.
 /// `detail` never holds issue data, only error text or a position.
@@ -9,7 +9,8 @@ pub enum Error {
     Io { path: String, source: io::Error },
     Clock { source: SystemTimeError },
     NotObject { path: String, detail: String },
-    Gh { target: String, detail: String },
+    GhSpawn { target: String, source: io::Error },
+    GhExit { target: String, status: ExitStatus },
     GhParse { target: String, source: serde_json::Error },
 }
 
@@ -25,7 +26,7 @@ impl Error {
             Error::Io { .. } => "E_IO",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
-            Error::Gh { .. } => "E_GH",
+            Error::GhSpawn { .. } | Error::GhExit { .. } => "E_GH",
             Error::GhParse { .. } => "E_GH_PARSE",
         }
     }
@@ -34,15 +35,16 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (sentence, detail) = match self {
-            Error::BadTarget { target } => (format!("bad target {target}"), None),
+            Error::BadTarget { target } => (format!("bad target {target}, use owner, owner/repo or a GitHub URL"), None),
             Error::NoHome => ("HOME is not set or is empty".to_string(), None),
             Error::Io { path, source } => (format!("could not use {path}"), Some(source.to_string())),
             Error::Clock { source } => ("system clock is before 1970".to_string(), Some(source.to_string())),
             Error::NotObject { path, detail } => (format!("{path} is not a valid state file"), Some(detail.clone())),
-            Error::Gh { target, detail } => (format!("could not run gh for {target}"), Some(detail.clone())),
+            Error::GhSpawn { target, source } => (format!("could not run gh for {target}"), Some(source.to_string())),
+            Error::GhExit { target, status } => (format!("gh failed for {target}"), Some(status.to_string())),
             Error::GhParse { target, source } => (format!("gh output for {target} is not valid JSON"), Some(source.to_string())),
         };
-        write!(f, "cleanup-next-issue-getter: {sentence} ({})", self.code())?;
+        write!(f, "{sentence} ({})", self.code())?;
         match detail {
             Some(d) => write!(f, ": {d}"),
             None => Ok(()),
@@ -53,39 +55,45 @@ impl fmt::Display for Error {
 #[cfg(test)]
 mod tests {
     use super::Error;
-    use std::{io, time::{Duration, UNIX_EPOCH}};
+    use std::{io, process::Command, time::{Duration, UNIX_EPOCH}};
 
     #[test]
     fn codes_and_lines_are_stable() {
         let clock = || UNIX_EPOCH.duration_since(UNIX_EPOCH + Duration::from_secs(5)).unwrap_err();
         let parse = || serde_json::from_str::<u8>("x").unwrap_err();
+        let exit = || Command::new("sh").args(["-c", "exit 3"]).status().unwrap();
         let cases = [
-            (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "cleanup-next-issue-getter: bad target x (E_BAD_TARGET)".to_string()),
-            (Error::NoHome, "E_NO_HOME", "cleanup-next-issue-getter: HOME is not set or is empty (E_NO_HOME)".to_string()),
+            (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "bad target x, use owner, owner/repo or a GitHub URL (E_BAD_TARGET)".to_string()),
+            (Error::NoHome, "E_NO_HOME", "HOME is not set or is empty (E_NO_HOME)".to_string()),
             (
                 Error::Io { path: "/p".into(), source: io::Error::new(io::ErrorKind::Other, "denied") },
                 "E_IO",
-                "cleanup-next-issue-getter: could not use /p (E_IO): denied".to_string(),
+                "could not use /p (E_IO): denied".to_string(),
             ),
             (
                 Error::Clock { source: clock() },
                 "E_CLOCK",
-                format!("cleanup-next-issue-getter: system clock is before 1970 (E_CLOCK): {}", clock()),
+                format!("system clock is before 1970 (E_CLOCK): {}", clock()),
             ),
             (
                 Error::NotObject { path: "/s".into(), detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "cleanup-next-issue-getter: /s is not a valid state file (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid state file (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
-                Error::Gh { target: "o".into(), detail: "exit status: 1".into() },
+                Error::GhSpawn { target: "o".into(), source: io::Error::new(io::ErrorKind::NotFound, "no such file") },
                 "E_GH",
-                "cleanup-next-issue-getter: could not run gh for o (E_GH): exit status: 1".to_string(),
+                "could not run gh for o (E_GH): no such file".to_string(),
+            ),
+            (
+                Error::GhExit { target: "o".into(), status: exit() },
+                "E_GH",
+                format!("gh failed for o (E_GH): {}", exit()),
             ),
             (
                 Error::GhParse { target: "o".into(), source: parse() },
                 "E_GH_PARSE",
-                format!("cleanup-next-issue-getter: gh output for o is not valid JSON (E_GH_PARSE): {}", parse()),
+                format!("gh output for o is not valid JSON (E_GH_PARSE): {}", parse()),
             ),
         ];
         for (err, code, line) in cases {

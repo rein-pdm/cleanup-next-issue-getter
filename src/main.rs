@@ -28,7 +28,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(msg) => {
-            eprintln!("{msg}");
+            eprintln!("cleanup-next-issue-getter: {msg}");
             ExitCode::from(1)
         }
     }

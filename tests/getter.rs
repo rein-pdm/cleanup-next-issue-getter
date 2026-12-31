@@ -163,7 +163,7 @@ fn gh_failure_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["o"], true);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("could not run gh for o (E_GH)"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cleanup-next-issue-getter: gh failed for o (E_GH)"));
 }
 
 #[test]

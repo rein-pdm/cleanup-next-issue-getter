@@ -26,9 +26,9 @@ fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         .args(args)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| Error::Gh { target: target.to_string(), detail: e.to_string() })?;
+        .map_err(|e| Error::GhSpawn { target: target.to_string(), source: e })?;
     if !out.status.success() {
-        return Err(Error::Gh { target: target.to_string(), detail: out.status.to_string() });
+        return Err(Error::GhExit { target: target.to_string(), status: out.status });
     }
     Ok(out.stdout)
 }
