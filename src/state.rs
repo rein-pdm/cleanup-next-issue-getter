@@ -1,7 +1,7 @@
 use crate::error::Error;
 use serde_json::{Map, Value};
 use std::{
-    env, fs,
+    env, fs, io,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -9,7 +9,7 @@ use std::{
 pub type Json = Map<String, Value>;
 
 pub fn home() -> Result<PathBuf, Error> {
-    env::var("HOME").map(PathBuf::from).map_err(|_| Error::NoHome)
+    env::var("HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(Error::NoHome)
 }
 
 /// Open today's state file, creating it when missing. The day comes from the
@@ -29,7 +29,12 @@ pub fn open() -> Result<PathBuf, Error> {
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
     let run = dir.join("run");
     // A missing run file means no run is active; any other error is a failure.
-    if run.exists() && modified_within(&run, Duration::from_secs(360 * 60))? {
+    let run_meta = match fs::metadata(&run) {
+        Ok(m) => Some(m),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(Error::io(&run, e)),
+    };
+    if run_meta.is_some_and(|m| modified_within(&m, Duration::from_secs(360 * 60))) {
         let text = fs::read_to_string(&run).map_err(|e| Error::io(&run, e))?;
         let d = text.trim_end_matches('\n');
         if !d.is_empty() {
@@ -44,10 +49,9 @@ pub fn open() -> Result<PathBuf, Error> {
     Ok(file)
 }
 
-fn modified_within(path: &Path, limit: Duration) -> Result<bool, Error> {
-    let modified = fs::metadata(path).and_then(|m| m.modified()).map_err(|e| Error::io(path, e))?;
-    let age = modified.elapsed().map_err(|e| Error::Clock { detail: e.to_string() })?;
-    Ok(age < limit)
+/// A modification time in the future is not recent, so the run is ignored.
+fn modified_within(meta: &fs::Metadata, limit: Duration) -> bool {
+    meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < limit)
 }
 
 /// Read a state file. It must hold one JSON object.

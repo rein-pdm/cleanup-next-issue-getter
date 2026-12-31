@@ -149,3 +149,23 @@ fn gh_failure_exits_1_with_no_stdout() {
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("could not run gh for o (E_GH)"));
 }
+
+#[test]
+fn future_run_mtime_is_ignored_not_an_error() {
+    let s = Sandbox::new();
+    let run = s.dir.join("state/run");
+    fs::write(&run, "2000-01-01\n").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(86_400);
+    fs::File::options().write(true).open(&run).unwrap().set_modified(later).unwrap();
+    fs::write(s.dir.join("issues.json"), "[]").unwrap();
+    let path = format!("{}:{}", s.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"))
+        .arg("o")
+        .env("PATH", path)
+        .env("STUB_JSON", s.dir.join("issues.json"))
+        .env("REIN_PROJECT_CLEANUP_STATE", s.dir.join("state"))
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+}
