@@ -36,6 +36,17 @@ impl Sandbox {
         Sandbox { dir }
     }
 
+    /// The getter with the stub gh and this folder's state.
+    fn command(&self, args: &[&str]) -> Command {
+        let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"));
+        cmd.args(args)
+            .env("PATH", path)
+            .env("STUB_JSON", self.dir.join("issues.json"))
+            .env("REIN_PROJECT_CLEANUP_STATE", self.dir.join("state"));
+        cmd
+    }
+
     /// Write today's state file, then run the getter with the stub issue list.
     fn run(&self, state: &str, issues: &str, args: &[&str], fail: bool) -> Output {
         // A fresh run marker pins the state day, so the test does not depend on the clock.
@@ -43,12 +54,7 @@ impl Sandbox {
         fs::write(self.dir.join("state/2000-01-01.json"), state).unwrap();
         let json = self.dir.join("issues.json");
         fs::write(&json, issues).unwrap();
-        let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"));
-        cmd.args(args)
-            .env("PATH", path)
-            .env("STUB_JSON", &json)
-            .env("REIN_PROJECT_CLEANUP_STATE", self.dir.join("state"));
+        let mut cmd = self.command(args);
         if fail {
             cmd.env("STUB_FAIL", "1");
         }
@@ -168,14 +174,35 @@ fn future_run_mtime_is_ignored_not_an_error() {
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(86_400);
     fs::File::options().write(true).open(&run).unwrap().set_modified(later).unwrap();
     fs::write(s.dir.join("issues.json"), "[]").unwrap();
-    let path = format!("{}:{}", s.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
-    let out = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"))
-        .arg("o")
-        .env("PATH", path)
-        .env("STUB_JSON", s.dir.join("issues.json"))
-        .env("REIN_PROJECT_CLEANUP_STATE", s.dir.join("state"))
-        .output()
-        .unwrap();
+    let out = s.command(&["o"]).output().unwrap();
     assert!(out.status.success());
     assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+}
+
+#[test]
+fn unreadable_run_file_means_no_active_run() {
+    let s = Sandbox::new();
+    fs::create_dir(s.dir.join("state/run")).unwrap();
+    fs::write(s.dir.join("issues.json"), "[]").unwrap();
+    let out = s.command(&["o"]).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+}
+
+#[test]
+fn missing_home_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.command(&["o"]).env_remove("REIN_PROJECT_CLEANUP_STATE").env_remove("HOME").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_NO_HOME)"));
+}
+
+#[test]
+fn non_object_state_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.run("[]", "[]", &["o"], false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_STATE_NOT_OBJECT)"));
 }

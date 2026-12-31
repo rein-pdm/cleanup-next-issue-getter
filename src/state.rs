@@ -1,7 +1,7 @@
 use crate::error::Error;
 use serde_json::{Map, Value};
 use std::{
-    env, fs, io,
+    env, fs,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -28,17 +28,13 @@ pub fn open() -> Result<PathBuf, Error> {
     let mut day = utc_day(now);
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
     let run = dir.join("run");
-    // A missing run file means no run is active; any other error is a failure.
-    let run_meta = match fs::metadata(&run) {
-        Ok(m) => Some(m),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(Error::io(&run, e)),
-    };
-    if run_meta.is_some_and(|m| modified_within(&m, Duration::from_secs(360 * 60))) {
-        let text = fs::read_to_string(&run).map_err(|e| Error::io(&run, e))?;
-        let d = text.trim_end_matches('\n');
-        if !d.is_empty() {
-            day = d.to_string();
+    // Any metadata or read error on the run file means no run is active.
+    if modified_within(&run, Duration::from_secs(360 * 60)) {
+        if let Ok(text) = fs::read_to_string(&run) {
+            let d = text.trim_end_matches('\n');
+            if !d.is_empty() {
+                day = d.to_string();
+            }
         }
     }
 
@@ -50,8 +46,12 @@ pub fn open() -> Result<PathBuf, Error> {
 }
 
 /// A modification time in the future is not recent, so the run is ignored.
-fn modified_within(meta: &fs::Metadata, limit: Duration) -> bool {
-    meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < limit)
+fn modified_within(path: &Path, limit: Duration) -> bool {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < limit)
 }
 
 /// Read a state file. It must hold one JSON object.
