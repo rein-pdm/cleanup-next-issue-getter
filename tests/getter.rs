@@ -209,6 +209,22 @@ fn non_object_state_exits_1_with_code_on_stderr() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_STATE_NOT_OBJECT)"));
 }
 
+#[test]
+fn non_utf8_state_exits_1_and_keeps_the_bytes() {
+    let s = Sandbox::new();
+    let state = s.dir.join("state/2000-01-01.json");
+    let bytes = [0xff, 0xfe, b'{'];
+    fs::write(&state, bytes).unwrap();
+    fs::write(s.dir.join("issues.json"), "[]").unwrap();
+    let out = s.command(&["o"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("(E_STATE_NOT_OBJECT)"), "stderr: {err}");
+    assert!(err.contains("not UTF-8 text"), "stderr: {err}");
+    assert_eq!(fs::read(&state).unwrap(), bytes);
+}
+
 /// A run file error exits 1, prints nothing to stdout, names the run file and gives `code`.
 fn assert_run_file_error(out: &Output, run: &Path, code: &str) {
     assert_eq!(out.status.code(), Some(1));
@@ -293,4 +309,15 @@ fn run_file_modified_in_future_exits_1() {
     assert!(err.contains(&run.display().to_string()), "stderr: {err}");
     assert!(err.contains("(E_RUN_FILE_FUTURE)"), "stderr: {err}");
     assert!(err.contains("in the future"), "stderr: {err}");
+}
+
+#[test]
+fn non_utf8_run_file_exits_1_and_keeps_the_bytes() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    let bytes = [0xff, 0xfe, b'\n'];
+    fs::write(&run, bytes).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run, "E_NOT_TEXT");
+    assert_eq!(fs::read(&run).unwrap(), bytes);
 }

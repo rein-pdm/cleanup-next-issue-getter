@@ -33,7 +33,7 @@ pub fn open() -> Result<PathBuf, Error> {
     }
 
     let file = dir.join(format!("{day}.json"));
-    if !file.exists() {
+    if !file.try_exists().map_err(|e| Error::io(&file, e))? {
         fs::write(&file, "{}").map_err(|e| Error::io(&file, e))?;
     }
     Ok(file)
@@ -57,6 +57,7 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     let (text, modified) = match read {
         Ok(read) => read,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(Error::NotText { path: path.display().to_string() }),
         Err(e) => return Err(Error::io(path, e)),
     };
     let age = modified.elapsed().map_err(|_| Error::FutureMtime { path: path.display().to_string() })?;
@@ -71,8 +72,11 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
 /// `what` names the record in the error, such as `record of cleaned issues`.
 pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
     check_regular_file(path)?;
-    let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
     let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), what, detail };
+    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidData => not_object("not UTF-8 text".to_string()),
+        _ => Error::io(path, e),
+    })?;
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(not_object("expected a JSON object".to_string())),
