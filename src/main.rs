@@ -46,9 +46,20 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
     let state_file = state::open()?;
     let seen = state::read(&state_file, "record of cleaned issues")?;
 
+    // Run the gh calls in parallel. Join them in target order, so the first failed target wins.
+    let lists = std::thread::scope(|s| {
+        let handles: Vec<_> = targets
+            .iter()
+            .map(|t| s.spawn(move || github::list_open_issues(t)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("gh call does not panic"))
+            .collect::<Vec<_>>()
+    });
     let mut urls = Vec::new();
-    for t in &targets {
-        urls.extend(github::list_open_issues(t)?);
+    for list in lists {
+        urls.extend(list?);
     }
 
     Ok(match pick::next(&urls, &seen) {

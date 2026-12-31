@@ -21,6 +21,21 @@ const GH_STUB: &str = r#"#!/bin/sh
 cat "$STUB_JSON"
 "#;
 
+/// A stub gh that answers by target, reading `<target>.json` from $STUB_DIR. It sleeps for target o1,
+/// so o1 finishes last. It fails for each target listed in $STUB_FAIL, and logs each call to $STUB_CALLS.
+const TARGET_STUB: &str = r#"#!/bin/sh
+t=""
+prev=""
+for a in "$@"; do
+  case "$prev" in -R|--owner) t="$a" ;; esac
+  prev="$a"
+done
+[ -z "${STUB_CALLS:-}" ] || echo "$t" >> "$STUB_CALLS"
+[ "$t" != o1 ] || sleep 1
+case " ${STUB_FAIL:-} " in *" $t "*) exit 1 ;; esac
+cat "$STUB_DIR/$t.json"
+"#;
+
 /// One temp folder per test. It is removed when the test ends.
 struct Sandbox {
     dir: PathBuf,
@@ -61,6 +76,19 @@ impl Sandbox {
 
     fn run_file(&self) -> PathBuf {
         self.dir.join("state/run")
+    }
+
+    /// The getter with the target stub gh. Each target's rows are in `<target>.json`.
+    fn target_command(&self, args: &[&str]) -> Command {
+        fs::write(self.dir.join("bin/gh"), TARGET_STUB).unwrap();
+        let mut cmd = self.command(args);
+        cmd.env("STUB_DIR", &self.dir);
+        cmd
+    }
+
+    fn write_target(&self, target: &str, rows: Vec<serde_json::Value>) {
+        let json = serde_json::Value::Array(rows).to_string();
+        fs::write(self.dir.join(format!("{target}.json")), json).unwrap();
     }
 
     /// Write the state file for 2000-01-01, then run the getter with the stub issue list.
@@ -163,6 +191,77 @@ fn many_issues_pick_the_first_unseen_with_one_gh_call() {
         serde_json::json!({"issue": format!("{I}/100"), "retry": false, "none": false})
     );
     assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn pick_follows_target_order_not_finish_order() {
+    let s = Sandbox::new();
+    s.write_target(
+        "o1",
+        vec![issue("https://github.com/a/r/issues/1", &[], "")],
+    );
+    s.write_target(
+        "o2",
+        vec![issue("https://github.com/b/r/issues/1", &[], "")],
+    );
+    let out = s.target_command(&["o1", "o2"]).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": "https://github.com/a/r/issues/1", "retry": false, "none": false})
+    );
+}
+
+#[test]
+fn first_failed_target_in_target_order_is_reported() {
+    let s = Sandbox::new();
+    s.write_target("o1", vec![]);
+    s.write_target("o2", vec![]);
+    let out = s
+        .target_command(&["o1", "o2"])
+        .env("STUB_FAIL", "o1 o2")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("gh failed for o1, see the gh message above (E_GH)"),
+        "stderr: {err}"
+    );
+    assert!(!err.contains("o2"), "stderr: {err}");
+}
+
+#[test]
+fn two_large_targets_take_one_gh_call_each() {
+    let s = Sandbox::new();
+    let a: Vec<String> = (1..=120)
+        .map(|n| format!("https://github.com/a/r/issues/{n}"))
+        .collect();
+    let b: Vec<String> = (1..=120)
+        .map(|n| format!("https://github.com/b/r/issues/{n}"))
+        .collect();
+    s.write_target("o1", a.iter().map(|u| issue(u, &[], "")).collect());
+    s.write_target("o2", b.iter().map(|u| issue(u, &[], "")).collect());
+    let seen: serde_json::Map<String, serde_json::Value> =
+        a.iter().map(|u| (u.clone(), "done".into())).collect();
+    fs::write(
+        s.dir.join("state/2000-01-01.json"),
+        serde_json::Value::Object(seen).to_string(),
+    )
+    .unwrap();
+    let calls = s.dir.join("calls");
+    let out = s
+        .target_command(&["o1", "o2"])
+        .env("STUB_CALLS", &calls)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": b[0], "retry": false, "none": false})
+    );
+    assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 2);
 }
 
 #[test]
