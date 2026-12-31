@@ -13,8 +13,9 @@ use std::{
 
 const I: &str = "https://github.com/o/r/issues";
 
-/// A stub gh: prints $STUB_JSON, and fails when $STUB_FAIL is set.
+/// A stub gh: prints $STUB_JSON, and fails when $STUB_FAIL is set. It appends a line to $STUB_CALLS when set.
 const GH_STUB: &str = r#"#!/bin/sh
+[ -z "${STUB_CALLS:-}" ] || echo call >> "$STUB_CALLS"
 [ -z "${STUB_FAIL:-}" ] || exit 1
 cat "$STUB_JSON"
 "#;
@@ -105,6 +106,21 @@ fn retry_outcome_gives_none() {
     let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
     let out = s.run(&format!(r#"{{"{I}/1":"retry"}}"#), &issues, &["o"], false);
     assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+}
+
+#[test]
+fn many_issues_pick_the_first_unseen_with_one_gh_call() {
+    let s = Sandbox::new();
+    let urls: Vec<String> = (1..=120).map(|n| format!("{I}/{n}")).collect();
+    let rows: Vec<_> = urls.iter().map(|u| issue(u, &[], "")).collect();
+    fs::write(s.dir.join("issues.json"), serde_json::Value::Array(rows).to_string()).unwrap();
+    let seen: serde_json::Map<String, serde_json::Value> = urls[..99].iter().map(|u| (u.clone(), "done".into())).collect();
+    fs::write(s.dir.join("state/2000-01-01.json"), serde_json::Value::Object(seen).to_string()).unwrap();
+    let calls = s.dir.join("calls");
+    let out = s.command(&["o"]).env("STUB_CALLS", &calls).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/100"), "retry": false, "none": false}));
+    assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
 }
 
 #[test]
