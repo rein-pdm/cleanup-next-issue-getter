@@ -30,12 +30,8 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
             target: target.to_string(),
             cause: e,
         })?;
-    // A failed call always gets a block, because the error sentence points to it.
-    if !out.stderr.is_empty() || !out.status.success() {
+    if !out.stderr.is_empty() {
         let mut block = format!("gh messages for {target}:\n").into_bytes();
-        if out.stderr.is_empty() {
-            block.extend_from_slice(b"gh printed no message, run `gh auth status` and run again");
-        }
         block.extend_from_slice(&out.stderr);
         if !block.ends_with(b"\n") {
             block.push(b'\n');
@@ -47,6 +43,7 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         return Err(Error::GhExit {
             target: target.to_string(),
             status: out.status,
+            silent: out.stderr.is_empty(),
         });
     }
     Ok(out.stdout)

@@ -39,10 +39,7 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
     if args.is_empty() {
         return Err(error::Error::Usage);
     }
-    let targets = args
-        .iter()
-        .map(|a| target::normalize(a))
-        .collect::<Result<Vec<_>, _>>()?;
+    let targets = all(args.iter().map(|a| target::normalize(a)))?;
     let state_file = state::open()?;
     let seen = state::read(
         &state_file,
@@ -66,30 +63,17 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
                 Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
                 Err(e) => {
                     // A closed stderr must not fail the run.
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "cleanup-next-issue-getter: no thread for {t}, running its gh call alone: {e}"
-                    );
+                    let e = error::Error::ThreadSpawn {
+                        target: t.clone(),
+                        cause: e,
+                    };
+                    let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
                     github::list_open_issues(t)
                 }
             }));
         });
     }
-    let mut urls = Vec::new();
-    let mut errors = Vec::new();
-    for list in lists {
-        match list {
-            Ok(found) => urls.extend(found),
-            Err(e) => errors.push(e),
-        }
-    }
-    // Every failed target gets its line, in target order. `main` prints the returned one.
-    if let Some(last) = errors.pop() {
-        for e in errors {
-            let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
-        }
-        return Err(last);
-    }
+    let urls = all(lists)?.concat();
 
     Ok(match pick::next(&urls, &seen) {
         Some(p) => Output {
@@ -103,4 +87,25 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
             none: true,
         },
     })
+}
+
+/// Every failure gets its line, in input order. `main` prints the returned one.
+fn all<T>(
+    results: impl IntoIterator<Item = Result<T, error::Error>>,
+) -> Result<Vec<T>, error::Error> {
+    let mut values = Vec::new();
+    let mut errors = Vec::new();
+    for result in results {
+        match result {
+            Ok(v) => values.push(v),
+            Err(e) => errors.push(e),
+        }
+    }
+    if let Some(last) = errors.pop() {
+        for e in errors {
+            let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+        }
+        return Err(last);
+    }
+    Ok(values)
 }

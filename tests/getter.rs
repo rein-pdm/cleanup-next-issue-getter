@@ -387,7 +387,7 @@ fn gh_failure_exits_1_with_no_stdout() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains(
-            "gh messages for o:\ngh printed no message, run `gh auth status` and run again\ncleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
+            "cleanup-next-issue-getter: gh failed for o and printed no message, run `gh auth status` and run again (E_GH)"
         ),
         "stderr: {err}"
     );
@@ -534,4 +534,18 @@ fn non_utf8_state_folder_is_used() {
     );
     assert!(folder.join("2000-01-01.json").is_file());
     assert!(!s.dir.join(".config").exists(), "the HOME folder was used");
+}
+
+#[test]
+fn every_bad_target_is_reported() {
+    let s = Sandbox::new();
+    let out = s.run("{}", "[]", &["a b", "o", "c d"], false);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    for t in ["a b", "c d"] {
+        assert!(
+            err.contains(&format!("bad target \"{t}\"")),
+            "stderr: {err}"
+        );
+    }
 }

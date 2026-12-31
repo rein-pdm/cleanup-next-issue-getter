@@ -29,8 +29,14 @@ pub enum Error {
     },
     /// `gh` could not start.
     GhSpawn { target: String, cause: io::Error },
-    /// `gh` started and failed.
-    GhExit { target: String, status: ExitStatus },
+    /// `gh` started and failed. `silent` is true when it printed no message.
+    GhExit {
+        target: String,
+        status: ExitStatus,
+        silent: bool,
+    },
+    /// No thread could start for a target. Its `gh` call runs on the main thread.
+    ThreadSpawn { target: String, cause: io::Error },
     /// The `gh` output is not JSON, or not the expected rows. Only the position is kept.
     GhParse {
         target: String,
@@ -63,6 +69,7 @@ impl Error {
             Error::GhSpawn { .. } => "E_GH_SPAWN",
             Error::GhExit { .. } => "E_GH",
             Error::GhParse { .. } => "E_GH_PARSE",
+            Error::ThreadSpawn { .. } => "E_THREAD_SPAWN",
         }
     }
 }
@@ -118,9 +125,23 @@ impl fmt::Display for Error {
                 },
                 Some(cause.to_string()),
             ),
-            Error::GhExit { target, status } => (
-                format!("gh failed for {target}, see the gh message above"),
+            Error::GhExit {
+                target,
+                status,
+                silent,
+            } => (
+                if *silent {
+                    format!(
+                        "gh failed for {target} and printed no message, run `gh auth status` and run again"
+                    )
+                } else {
+                    format!("gh failed for {target}, see the gh message above")
+                },
                 Some(status.to_string()),
+            ),
+            Error::ThreadSpawn { target, cause } => (
+                format!("no thread for {target}, running its gh call alone"),
+                Some(cause.to_string()),
             ),
             Error::GhParse {
                 target,
@@ -195,7 +216,7 @@ mod tests {
                 "could not run gh for o, gh must be installed and on PATH (E_GH_SPAWN): no such file".to_string(),
             ),
             (
-                Error::GhExit { target: "o".into(), status: exit() },
+                Error::GhExit { target: "o".into(), status: exit(), silent: false },
                 "E_GH",
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
@@ -203,6 +224,16 @@ mod tests {
                 Error::GhParse { target: "o".into(), what: "issue list", line: 1, column: 1 },
                 "E_GH_PARSE",
                 "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): line 1 column 1".to_string(),
+            ),
+            (
+                Error::GhExit { target: "o".into(), status: exit(), silent: true },
+                "E_GH",
+                "gh failed for o and printed no message, run `gh auth status` and run again (E_GH): exit status: 3".to_string(),
+            ),
+            (
+                Error::ThreadSpawn { target: "o".into(), cause: io::Error::other("no memory") },
+                "E_THREAD_SPAWN",
+                "no thread for o, running its gh call alone (E_THREAD_SPAWN): no memory".to_string(),
             ),
         ];
         for (err, code, line) in cases {
