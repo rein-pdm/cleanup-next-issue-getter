@@ -18,10 +18,6 @@ struct Output {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() {
-        eprintln!("usage: cleanup-next-issue-getter <owner|owner/repo>...");
-        return ExitCode::from(2);
-    }
     match run(&args) {
         Ok(out) => {
             println!("{}", serde_json::to_string_pretty(&out).expect("output serializes"));
@@ -29,12 +25,15 @@ fn main() -> ExitCode {
         }
         Err(msg) => {
             eprintln!("cleanup-next-issue-getter: {msg}");
-            ExitCode::from(1)
+            ExitCode::from(if matches!(msg, error::Error::Usage) { 2 } else { 1 })
         }
     }
 }
 
 fn run(args: &[String]) -> Result<Output, error::Error> {
+    if args.is_empty() {
+        return Err(error::Error::Usage);
+    }
     let targets = args.iter().map(|a| target::normalize(a)).collect::<Result<Vec<_>, _>>()?;
     let state_file = state::open()?;
     let seen = state::read(&state_file)?;

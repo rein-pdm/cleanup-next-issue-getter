@@ -46,7 +46,7 @@ pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
         Vec::new()
     } else {
         serde_json::from_slice(&out)
-            .map_err(|e| Error::GhParse { target: target.to_string(), cause: e })?
+            .map_err(|e| Error::GhParse { target: target.to_string(), line: e.line(), column: e.column() })?
     };
     Ok(rows
         .into_iter()

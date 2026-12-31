@@ -5,15 +5,24 @@ use std::{fmt, io, path::Path, process::ExitStatus, time::SystemTimeError};
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
+    /// No target was given.
+    Usage,
+    /// A target is not an owner, `owner/repo` or GitHub URL.
     BadTarget { target: String },
+    /// `HOME` is needed for the state folder, but is unset or empty.
     NoHome,
+    /// A file or folder could not be used.
     Io { path: String, cause: io::Error },
+    /// The system clock is before 1970.
     Clock { cause: SystemTimeError },
     /// The state file is not one JSON object, which includes not being JSON at all.
     NotObject { path: String, detail: String },
+    /// `gh` could not start.
     GhSpawn { target: String, cause: io::Error },
+    /// `gh` started and failed.
     GhExit { target: String, status: ExitStatus },
-    GhParse { target: String, cause: serde_json::Error },
+    /// The `gh` output is not JSON, or not the expected issue list. Only the position is kept.
+    GhParse { target: String, line: usize, column: usize },
 }
 
 impl std::error::Error for Error {}
@@ -25,12 +34,14 @@ impl Error {
 
     pub fn code(&self) -> &'static str {
         match self {
+            Error::Usage => "E_USAGE",
             Error::BadTarget { .. } => "E_BAD_TARGET",
             Error::NoHome => "E_NO_HOME",
             Error::Io { .. } => "E_IO",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
-            Error::GhSpawn { .. } | Error::GhExit { .. } => "E_GH",
+            Error::GhSpawn { .. } => "E_GH_SPAWN",
+            Error::GhExit { .. } => "E_GH",
             Error::GhParse { .. } => "E_GH_PARSE",
         }
     }
@@ -39,19 +50,20 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (sentence, detail) = match self {
+            Error::Usage => ("no target given, pass at least one owner or owner/repo".to_string(), None),
             Error::BadTarget { target } => (format!("bad target {target:?}, use owner, owner/repo or a GitHub URL"), None),
             Error::NoHome => ("HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE".to_string(), None),
-            Error::Io { path, cause } => (format!("could not use {path}"), Some(cause.to_string())),
-            Error::Clock { .. } => ("system clock is before 1970, set the system clock".to_string(), None),
+            Error::Io { path, cause } => (format!("could not use {path}, check its permissions and free disk space"), Some(cause.to_string())),
+            Error::Clock { cause } => ("system clock is before 1970, set the system clock".to_string(), Some(cause.to_string())),
             Error::NotObject { path, detail } => (
-                format!("{path} is not a valid record of today's cleaned issues. Fix the file, or delete it (today's recorded outcomes are lost)"),
+                format!("{path} is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost)"),
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (format!("could not run gh for {target}, gh must be installed and on PATH"), Some(cause.to_string())),
             Error::GhExit { target, status } => (format!("gh failed for {target}, see the gh message above"), Some(status.to_string())),
-            Error::GhParse { target, cause } => (
-                format!("gh output for {target} is not valid JSON"),
-                Some(format!("line {} column {}", cause.line(), cause.column())),
+            Error::GhParse { target, line, column } => (
+                format!("gh output for {target} is not the expected issue list JSON, update gh and run again"),
+                Some(format!("line {line} column {column}")),
             ),
         };
         write!(f, "{sentence} ({})", self.code())?;
@@ -65,35 +77,37 @@ impl fmt::Display for Error {
 #[cfg(test)]
 mod tests {
     use super::Error;
-    use std::{io, process::Command, time::{Duration, UNIX_EPOCH}};
+    use std::{io, time::{Duration, UNIX_EPOCH}};
 
+    #[cfg(unix)]
     #[test]
     fn codes_and_lines_are_stable() {
         let clock = || UNIX_EPOCH.duration_since(UNIX_EPOCH + Duration::from_secs(5)).unwrap_err();
-        let parse = || serde_json::from_str::<u8>("x").unwrap_err();
-        let exit = || Command::new("sh").args(["-c", "exit 3"]).status().unwrap();
+        // A raw wait status holds the exit code in its second byte.
+        let exit = || std::os::unix::process::ExitStatusExt::from_raw(3 << 8);
         let cases = [
+            (Error::Usage, "E_USAGE", "no target given, pass at least one owner or owner/repo (E_USAGE)".to_string()),
             (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "bad target \"x\", use owner, owner/repo or a GitHub URL (E_BAD_TARGET)".to_string()),
             (Error::NoHome, "E_NO_HOME", "HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE (E_NO_HOME)".to_string()),
             (
-                Error::Io { path: "/p".into(), cause: io::Error::new(io::ErrorKind::Other, "denied") },
+                Error::Io { path: "/p".into(), cause: io::Error::other("denied") },
                 "E_IO",
-                "could not use /p (E_IO): denied".to_string(),
+                "could not use /p, check its permissions and free disk space (E_IO): denied".to_string(),
             ),
             (
                 Error::Clock { cause: clock() },
                 "E_CLOCK",
-                "system clock is before 1970, set the system clock (E_CLOCK)".to_string(),
+                "system clock is before 1970, set the system clock (E_CLOCK): second time provided was later than self".to_string(),
             ),
             (
                 Error::NotObject { path: "/s".into(), detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "/s is not a valid record of today's cleaned issues. Fix the file, or delete it (today's recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
                 Error::GhSpawn { target: "o".into(), cause: io::Error::new(io::ErrorKind::NotFound, "no such file") },
-                "E_GH",
-                "could not run gh for o, gh must be installed and on PATH (E_GH): no such file".to_string(),
+                "E_GH_SPAWN",
+                "could not run gh for o, gh must be installed and on PATH (E_GH_SPAWN): no such file".to_string(),
             ),
             (
                 Error::GhExit { target: "o".into(), status: exit() },
@@ -101,9 +115,9 @@ mod tests {
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
             (
-                Error::GhParse { target: "o".into(), cause: parse() },
+                Error::GhParse { target: "o".into(), line: 1, column: 1 },
                 "E_GH_PARSE",
-                "gh output for o is not valid JSON (E_GH_PARSE): line 1 column 1".to_string(),
+                "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): line 1 column 1".to_string(),
             ),
         ];
         for (err, code, line) in cases {

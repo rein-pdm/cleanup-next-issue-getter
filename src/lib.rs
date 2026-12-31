@@ -1,3 +1,3 @@
-//! The error contract that this binary shares with pr-pick-rs.
+//! The error contract of this binary.
 
 pub mod error;

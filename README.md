@@ -31,22 +31,12 @@ When no issue is left, the output is `{ "issue": "-", "retry": false, "none": tr
 ## Exit codes
 
 - `0`: the JSON output was printed.
-- `1`: a target is bad, or `gh` failed. Nothing is printed to stdout.
+- `1`: the run failed. Nothing is printed to stdout.
 - `2`: no target was given.
 
 ## Error codes
 
-A failed run prints one stderr line that holds a stable code in parentheses.
-
-| Code | Meaning |
-| --- | --- |
-| `E_BAD_TARGET` | A target is not an owner, `owner/repo` or GitHub URL. |
-| `E_NO_HOME` | `HOME` is needed for the state folder, but is unset or empty. |
-| `E_IO` | A file or folder could not be used. |
-| `E_CLOCK` | The system clock is before 1970. |
-| `E_STATE_NOT_OBJECT` | The state file is not one JSON object. |
-| `E_GH` | `gh` could not start, or it failed. |
-| `E_GH_PARSE` | The `gh` output is not valid JSON. |
+A failed run prints one stderr line with a stable code, listed in [`src/error.rs`](src/error.rs).
 
 ## Requirements
 

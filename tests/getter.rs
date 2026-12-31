@@ -137,6 +137,9 @@ fn no_arguments_exit_2() {
     let s = Sandbox::new();
     let out = s.run("{}", "[]", &[], false);
     assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("cleanup-next-issue-getter: no target given"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_USAGE)"));
 }
 
 #[test]
