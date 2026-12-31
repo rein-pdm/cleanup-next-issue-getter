@@ -16,13 +16,13 @@ pub enum Error {
     /// The system clock is before 1970.
     Clock { cause: SystemTimeError },
     /// The state file is not one JSON object, which includes not being JSON at all.
-    NotObject { path: String, detail: String },
+    NotObject { path: String, what: &'static str, detail: String },
     /// `gh` could not start.
     GhSpawn { target: String, cause: io::Error },
     /// `gh` started and failed.
     GhExit { target: String, status: ExitStatus },
-    /// The `gh` output is not JSON, or not the expected issue list. Only the position is kept.
-    GhParse { target: String, line: usize, column: usize },
+    /// The `gh` output is not JSON, or not the expected rows. Only the position is kept.
+    GhParse { target: String, what: &'static str, line: usize, column: usize },
 }
 
 impl std::error::Error for Error {}
@@ -55,14 +55,14 @@ impl fmt::Display for Error {
             Error::NoHome => ("HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE".to_string(), None),
             Error::Io { path, cause } => (format!("could not use {path}, check its permissions and free disk space"), Some(cause.to_string())),
             Error::Clock { cause } => ("system clock is before 1970, set the system clock".to_string(), Some(cause.to_string())),
-            Error::NotObject { path, detail } => (
-                format!("{path} is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost)"),
+            Error::NotObject { path, what, detail } => (
+                format!("{path} is not a valid {what}. Fix the file, or delete it (its recorded outcomes are lost)"),
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (format!("could not run gh for {target}, gh must be installed and on PATH"), Some(cause.to_string())),
             Error::GhExit { target, status } => (format!("gh failed for {target}, see the gh message above"), Some(status.to_string())),
-            Error::GhParse { target, line, column } => (
-                format!("gh output for {target} is not the expected issue list JSON, update gh and run again"),
+            Error::GhParse { target, what, line, column } => (
+                format!("gh output for {target} is not the expected {what} JSON, update gh and run again"),
                 Some(format!("line {line} column {column}")),
             ),
         };
@@ -100,7 +100,7 @@ mod tests {
                 "system clock is before 1970, set the system clock (E_CLOCK): second time provided was later than self".to_string(),
             ),
             (
-                Error::NotObject { path: "/s".into(), detail: "expected a JSON object".into() },
+                Error::NotObject { path: "/s".into(), what: "record of cleaned issues", detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
                 "/s is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
@@ -115,7 +115,7 @@ mod tests {
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
             (
-                Error::GhParse { target: "o".into(), line: 1, column: 1 },
+                Error::GhParse { target: "o".into(), what: "issue list", line: 1, column: 1 },
                 "E_GH_PARSE",
                 "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): line 1 column 1".to_string(),
             ),
@@ -124,5 +124,13 @@ mod tests {
             assert_eq!(err.code(), code);
             assert_eq!(err.to_string(), line);
         }
+    }
+
+    #[test]
+    fn lines_show_the_name_the_caller_passes() {
+        let state = Error::NotObject { path: "/s".into(), what: "record of picks", detail: "d".into() };
+        assert!(state.to_string().starts_with("/s is not a valid record of picks. "));
+        let rows = Error::GhParse { target: "o".into(), what: "pull request list", line: 1, column: 1 };
+        assert!(rows.to_string().starts_with("gh output for o is not the expected pull request list JSON, "));
     }
 }

@@ -1,11 +1,9 @@
 //! Print the next open GitHub issue to clean up for rein project cleanup.
 
-mod github;
 mod pick;
-mod state;
 mod target;
 
-use cleanup_next_issue_getter::error;
+use cleanup_next_issue_getter::{error, github, state};
 use serde::Serialize;
 use std::{env, process::ExitCode};
 
@@ -36,7 +34,7 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
     }
     let targets = args.iter().map(|a| target::normalize(a)).collect::<Result<Vec<_>, _>>()?;
     let state_file = state::open()?;
-    let seen = state::read(&state_file)?;
+    let seen = state::read(&state_file, "record of cleaned issues")?;
 
     let mut urls = Vec::new();
     for t in &targets {
