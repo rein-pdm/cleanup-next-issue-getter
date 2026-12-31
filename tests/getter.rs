@@ -385,12 +385,21 @@ fn gh_failure_exits_1_with_no_stdout() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        err.contains(
-            "cleanup-next-issue-getter: gh failed for o and printed no message, run `gh auth status` and run again (E_GH)"
-        ),
-        "stderr: {err}"
-    );
+    for line in [
+        "gh messages for o:\ngh printed no message, run `gh auth status` and run again\n",
+        "cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)",
+    ] {
+        assert!(err.contains(line), "stderr: {err}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failure_with_unwritable_stderr_exits_1() {
+    let s = Sandbox::new();
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
+    let status = s.command(&["a b"]).stderr(full).status().unwrap();
+    assert_eq!(status.code(), Some(1));
 }
 
 #[test]

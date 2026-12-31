@@ -30,9 +30,13 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
             target: target.to_string(),
             cause: e,
         })?;
-    if !out.stderr.is_empty() {
+    let mut messages = out.stderr;
+    if !out.status.success() && messages.trim_ascii().is_empty() {
+        messages = b"gh printed no message, run `gh auth status` and run again".to_vec();
+    }
+    if !messages.is_empty() {
         let mut block = format!("gh messages for {target}:\n").into_bytes();
-        block.extend_from_slice(&out.stderr);
+        block.extend_from_slice(&messages);
         if !block.ends_with(b"\n") {
             block.push(b'\n');
         }
@@ -43,7 +47,6 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         return Err(Error::GhExit {
             target: target.to_string(),
             status: out.status,
-            silent: out.stderr.is_empty(),
         });
     }
     Ok(out.stdout)

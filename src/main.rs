@@ -25,7 +25,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(msg) => {
-            eprintln!("cleanup-next-issue-getter: {msg}");
+            report(&msg);
             ExitCode::from(if matches!(msg, error::Error::Usage) {
                 2
             } else {
@@ -35,17 +35,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// One stderr line for a failure or a warning. A closed stderr must not fail the run.
+fn report(e: &error::Error) {
+    let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+}
+
 fn run(args: &[String]) -> Result<Output, error::Error> {
     if args.is_empty() {
         return Err(error::Error::Usage);
     }
     let targets = all(args.iter().map(|a| target::normalize(a)))?;
     let state_file = state::open()?;
-    let seen = state::read(
-        &state_file,
-        "record of cleaned issues",
-        "its recorded outcomes are lost",
-    )?;
+    let seen = state::read(&state_file, "record of cleaned issues")?;
 
     // Run the gh calls in parallel, a few at a time: many targets would run out of file
     // descriptors and hit the GitHub search rate limit.
@@ -62,12 +63,10 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
             lists.extend(handles.into_iter().map(|(t, h)| match h {
                 Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
                 Err(e) => {
-                    // A closed stderr must not fail the run.
-                    let e = error::Error::ThreadSpawn {
+                    report(&error::Error::ThreadSpawn {
                         target: t.clone(),
                         cause: e,
-                    };
-                    let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+                    });
                     github::list_open_issues(t)
                 }
             }));
@@ -103,7 +102,7 @@ fn all<T>(
     }
     if let Some(last) = errors.pop() {
         for e in errors {
-            let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+            report(&e);
         }
         return Err(last);
     }

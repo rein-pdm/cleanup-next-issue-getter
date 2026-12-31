@@ -23,18 +23,12 @@ pub enum Error {
     NotObject {
         path: String,
         what: &'static str,
-        /// What deleting the file loses, as the caller says it.
-        loss: &'static str,
         detail: String,
     },
     /// `gh` could not start.
     GhSpawn { target: String, cause: io::Error },
-    /// `gh` started and failed. `silent` is true when it printed no message.
-    GhExit {
-        target: String,
-        status: ExitStatus,
-        silent: bool,
-    },
+    /// `gh` started and failed.
+    GhExit { target: String, status: ExitStatus },
     /// No thread could start for a target. Its `gh` call runs on the main thread.
     ThreadSpawn { target: String, cause: io::Error },
     /// The `gh` output is not JSON, or not the expected rows. Only the position is kept.
@@ -107,13 +101,10 @@ impl fmt::Display for Error {
                 "system clock is before 1970, set the system clock".to_string(),
                 Some(cause.to_string()),
             ),
-            Error::NotObject {
-                path,
-                what,
-                loss,
-                detail,
-            } => (
-                format!("{path} is not a valid {what}. Fix the file, or delete it ({loss})"),
+            Error::NotObject { path, what, detail } => (
+                format!(
+                    "{path} is not a valid {what}. Fix the file, or delete it (the data in it is lost)"
+                ),
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (
@@ -125,18 +116,8 @@ impl fmt::Display for Error {
                 },
                 Some(cause.to_string()),
             ),
-            Error::GhExit {
-                target,
-                status,
-                silent,
-            } => (
-                if *silent {
-                    format!(
-                        "gh failed for {target} and printed no message, run `gh auth status` and run again"
-                    )
-                } else {
-                    format!("gh failed for {target}, see the gh message above")
-                },
+            Error::GhExit { target, status } => (
+                format!("gh failed for {target}, see the gh message above"),
                 Some(status.to_string()),
             ),
             Error::ThreadSpawn { target, cause } => (
@@ -206,9 +187,9 @@ mod tests {
                 "system clock is before 1970, set the system clock (E_CLOCK): second time provided was later than self".to_string(),
             ),
             (
-                Error::NotObject { path: "/s".into(), what: "record of cleaned issues", loss: "its recorded outcomes are lost", detail: "expected a JSON object".into() },
+                Error::NotObject { path: "/s".into(), what: "record of cleaned issues", detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid record of cleaned issues. Fix the file, or delete it (the data in it is lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
                 Error::GhSpawn { target: "o".into(), cause: io::Error::new(io::ErrorKind::NotFound, "no such file") },
@@ -216,7 +197,7 @@ mod tests {
                 "could not run gh for o, gh must be installed and on PATH (E_GH_SPAWN): no such file".to_string(),
             ),
             (
-                Error::GhExit { target: "o".into(), status: exit(), silent: false },
+                Error::GhExit { target: "o".into(), status: exit() },
                 "E_GH",
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
@@ -224,11 +205,6 @@ mod tests {
                 Error::GhParse { target: "o".into(), what: "issue list", line: 1, column: 1 },
                 "E_GH_PARSE",
                 "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): line 1 column 1".to_string(),
-            ),
-            (
-                Error::GhExit { target: "o".into(), status: exit(), silent: true },
-                "E_GH",
-                "gh failed for o and printed no message, run `gh auth status` and run again (E_GH): exit status: 3".to_string(),
             ),
             (
                 Error::ThreadSpawn { target: "o".into(), cause: io::Error::other("no memory") },
@@ -259,12 +235,13 @@ mod tests {
         let state = Error::NotObject {
             path: "/s".into(),
             what: "record of picks",
-            loss: "the picks are lost",
             detail: "d".into(),
         };
-        assert!(state.to_string().starts_with(
-            "/s is not a valid record of picks. Fix the file, or delete it (the picks are lost) "
-        ));
+        assert!(
+            state
+                .to_string()
+                .starts_with("/s is not a valid record of picks. ")
+        );
         let rows = Error::GhParse {
             target: "o".into(),
             what: "pull request list",
