@@ -232,6 +232,18 @@ fn run_file_directory_exits_1() {
 }
 
 #[test]
+fn old_run_file_directory_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::remove_file(&run).unwrap();
+    fs::create_dir(&run).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(7 * 3600);
+    fs::File::open(&run).unwrap().set_modified(old).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run);
+}
+
+#[test]
 fn run_file_modified_in_future_exits_1() {
     let s = Sandbox::new();
     let run = s.run_file();

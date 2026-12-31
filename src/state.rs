@@ -42,26 +42,19 @@ pub fn open() -> Result<PathBuf, Error> {
 /// The day in the run file, or `None` when no run is active. Only a missing
 /// run file means no run. Other errors are returned.
 fn run_day(path: &Path, limit: Duration) -> io::Result<Option<String>> {
-    let meta = match fs::metadata(path) {
-        Ok(meta) => meta,
+    // Read before the age check, so a file that cannot be read is an error at any age.
+    let read = fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
+    let (text, modified) = match read {
+        Ok(read) => read,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    let age = meta
-        .modified()?
-        .elapsed()
-        .map_err(|_| io::Error::other("the modification time is in the future"))?;
+    let age = modified.elapsed().map_err(|_| io::Error::other("the modification time is in the future"))?;
     if age >= limit {
         return Ok(None);
     }
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            let d = text.trim_end_matches('\n');
-            Ok((!d.is_empty()).then(|| d.to_string()))
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+    let d = text.trim_end_matches('\n');
+    Ok((!d.is_empty()).then(|| d.to_string()))
 }
 
 /// Read a state file. It must hold one JSON object.
