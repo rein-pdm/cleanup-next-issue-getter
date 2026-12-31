@@ -6,9 +6,10 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
-    time::{Duration, SystemTime},
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 
 const I: &str = "https://github.com/o/r/issues";
@@ -208,13 +209,13 @@ fn non_object_state_exits_1_with_code_on_stderr() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_STATE_NOT_OBJECT)"));
 }
 
-/// A run file error exits 1, prints nothing to stdout and names the run file.
-fn assert_run_file_error(out: &Output, run: &Path) {
+/// A run file error exits 1, prints nothing to stdout, names the run file and gives `code`.
+fn assert_run_file_error(out: &Output, run: &Path, code: &str) {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains(&run.display().to_string()), "stderr: {err}");
-    assert!(err.contains("(E_IO)"), "stderr: {err}");
+    assert!(err.contains(&format!("({code})")), "stderr: {err}");
 }
 
 #[test]
@@ -234,7 +235,7 @@ fn run_file_symlink_loop_exits_1() {
     fs::remove_file(&run).unwrap();
     std::os::unix::fs::symlink(&run, &run).unwrap();
     let out = s.run("{}", "[]", &["o"], false);
-    assert_run_file_error(&out, &run);
+    assert_run_file_error(&out, &run, "E_IO");
 }
 
 #[test]
@@ -244,7 +245,27 @@ fn run_file_directory_exits_1() {
     fs::remove_file(&run).unwrap();
     fs::create_dir(&run).unwrap();
     let out = s.run("{}", "[]", &["o"], false);
-    assert_run_file_error(&out, &run);
+    assert_run_file_error(&out, &run, "E_NOT_FILE");
+}
+
+#[test]
+fn run_file_fifo_exits_1_without_hanging() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::remove_file(&run).unwrap();
+    assert!(Command::new("mkfifo").arg(&run).status().unwrap().success());
+    let mut child = s.command(&["o"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("the getter hung on a FIFO run file");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_run_file_error(&out, &run, "E_NOT_FILE");
 }
 
 #[test]
@@ -256,7 +277,7 @@ fn old_run_file_directory_exits_1() {
     let old = SystemTime::now() - Duration::from_secs(7 * 3600);
     fs::File::open(&run).unwrap().set_modified(old).unwrap();
     let out = s.run("{}", "[]", &["o"], false);
-    assert_run_file_error(&out, &run);
+    assert_run_file_error(&out, &run, "E_NOT_FILE");
 }
 
 #[test]
