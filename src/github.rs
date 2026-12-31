@@ -42,7 +42,7 @@ pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
     } else {
         gh(&["search", "issues", "--owner", target, "--state", "open", "--limit", "1000", "--json", fields], target)?
     };
-    let rows: Vec<IssueRow> = parse_rows(&out, target)?;
+    let rows: Vec<IssueRow> = parse_rows(&out, target, "issue list")?;
     Ok(rows
         .into_iter()
         .filter(|r| {
@@ -62,11 +62,12 @@ pub fn is_issue_url(url: &str) -> bool {
 }
 
 /// Parse the JSON rows `gh` printed. Output that is only whitespace gives no rows.
-pub fn parse_rows<T: serde::de::DeserializeOwned>(out: &[u8], target: &str) -> Result<Vec<T>, Error> {
+/// `what` names the rows in the parse error, such as `issue list`.
+pub fn parse_rows<T: serde::de::DeserializeOwned>(out: &[u8], target: &str, what: &'static str) -> Result<Vec<T>, Error> {
     if out.iter().all(u8::is_ascii_whitespace) {
         return Ok(Vec::new());
     }
-    serde_json::from_slice(out).map_err(|e| Error::GhParse { target: target.to_string(), line: e.line(), column: e.column() })
+    serde_json::from_slice(out).map_err(|e| Error::GhParse { target: target.to_string(), what, line: e.line(), column: e.column() })
 }
 
 #[cfg(test)]
@@ -78,12 +79,12 @@ mod tests {
     #[test]
     fn parse_rows_reads_many_rows_and_whitespace_and_rejects_bad_json() {
         let rows = vec!["{}"; 100].join(",");
-        let parsed: Vec<Value> = parse_rows(format!("[{rows}]").as_bytes(), "t").unwrap();
+        let parsed: Vec<Value> = parse_rows(format!("[{rows}]").as_bytes(), "t", "row list").unwrap();
         assert_eq!(parsed.len(), 100);
 
-        let empty: Vec<Value> = parse_rows(b" \n\t ", "t").unwrap();
+        let empty: Vec<Value> = parse_rows(b" \n\t ", "t", "row list").unwrap();
         assert!(empty.is_empty());
 
-        assert!(matches!(parse_rows::<Value>(b"[", "t"), Err(Error::GhParse { .. })));
+        assert!(matches!(parse_rows::<Value>(b"[", "t", "row list"), Err(Error::GhParse { what: "row list", line: 1, column: 1, .. })));
     }
 }

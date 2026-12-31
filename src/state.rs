@@ -58,9 +58,10 @@ fn run_day(path: &Path, limit: Duration) -> io::Result<Option<String>> {
 }
 
 /// Read a state file. It must hold one JSON object.
-pub fn read(path: &Path) -> Result<Json, Error> {
+/// `what` names the record in the error, such as `record of cleaned issues`.
+pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
     let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
-    let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), detail };
+    let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), what, detail };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(not_object("expected a JSON object".to_string())),
