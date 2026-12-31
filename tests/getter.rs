@@ -468,3 +468,28 @@ fn run_file_modified_in_future_exits_1() {
     assert!(err.contains("(E_RUN_FILE_FUTURE)"), "stderr: {err}");
     assert!(err.contains("in the future"), "stderr: {err}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_state_folder_is_used() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let s = Sandbox::new();
+    let folder = s.dir.join(OsStr::from_bytes(b"state-\xff"));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("run"), "2000-01-01\n").unwrap();
+    let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
+    fs::write(s.dir.join("issues.json"), issues).unwrap();
+    let out = s
+        .command(&["o"])
+        .env("REIN_PROJECT_CLEANUP_STATE", &folder)
+        .env("HOME", &s.dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(folder.join("2000-01-01.json").is_file());
+    assert!(!s.dir.join(".config").exists(), "the HOME folder was used");
+}

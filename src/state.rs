@@ -9,8 +9,7 @@ use std::{
 pub type Json = Map<String, Value>;
 
 pub fn home() -> Result<PathBuf, Error> {
-    env::var("HOME")
-        .ok()
+    env::var_os("HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .ok_or(Error::NoHome)
@@ -19,10 +18,7 @@ pub fn home() -> Result<PathBuf, Error> {
 /// Open today's state file, creating it when missing. The day comes from the
 /// run file while the run is active, the same as the pr-pick state folder.
 pub fn open() -> Result<PathBuf, Error> {
-    let dir = match env::var("REIN_PROJECT_CLEANUP_STATE")
-        .ok()
-        .filter(|v| !v.is_empty())
-    {
+    let dir = match env::var_os("REIN_PROJECT_CLEANUP_STATE").filter(|v| !v.is_empty()) {
         Some(v) => PathBuf::from(v),
         None => home()?.join(".config/rein/project-cleanup"),
     };
