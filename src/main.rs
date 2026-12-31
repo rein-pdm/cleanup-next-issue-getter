@@ -44,7 +44,11 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
         .map(|a| target::normalize(a))
         .collect::<Result<Vec<_>, _>>()?;
     let state_file = state::open()?;
-    let seen = state::read(&state_file, "record of cleaned issues")?;
+    let seen = state::read(
+        &state_file,
+        "record of cleaned issues",
+        "its recorded outcomes are lost",
+    )?;
 
     // Run the gh calls in parallel. Join them in target order, so the first failed target wins.
     let lists = std::thread::scope(|s| {

@@ -32,7 +32,7 @@ for a in "$@"; do
 done
 [ -z "${STUB_CALLS:-}" ] || echo "$t" >> "$STUB_CALLS"
 [ "$t" != o1 ] || sleep 1
-case " ${STUB_FAIL:-} " in *" $t "*) exit 1 ;; esac
+case " ${STUB_FAIL:-} " in *" $t "*) echo "boom $t" >&2; exit 1 ;; esac
 cat "$STUB_DIR/$t.json"
 "#;
 
@@ -229,7 +229,11 @@ fn first_failed_target_in_target_order_is_reported() {
         err.contains("gh failed for o1, see the gh message above (E_GH)"),
         "stderr: {err}"
     );
-    assert!(!err.contains("o2"), "stderr: {err}");
+    for t in ["o1", "o2"] {
+        let block = format!("gh messages for {t}:\nboom {t}\n");
+        assert!(err.contains(&block), "stderr: {err}");
+    }
+    assert!(!err.contains("gh failed for o2"), "stderr: {err}");
 }
 
 #[test]

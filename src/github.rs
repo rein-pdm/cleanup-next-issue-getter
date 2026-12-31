@@ -1,6 +1,6 @@
 use crate::error::Error;
 use serde::Deserialize;
-use std::process::{Command, Stdio};
+use std::{io::Write, process::Command};
 
 /// One open issue as `gh` lists it.
 #[derive(Deserialize)]
@@ -21,15 +21,21 @@ struct Label {
 const WIP_PREFIX: &str = "🚧 Work in progress";
 
 /// Run `gh` and return its stdout, or an error when it fails.
+/// Its stderr is printed in one write under the target, so parallel calls do not mix.
 pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
     let out = Command::new("gh")
         .args(args)
-        .stderr(Stdio::inherit())
         .output()
         .map_err(|e| Error::GhSpawn {
             target: target.to_string(),
             cause: e,
         })?;
+    if !out.stderr.is_empty() {
+        let mut block = format!("gh messages for {target}:\n").into_bytes();
+        block.extend_from_slice(&out.stderr);
+        // A closed stderr must not fail the call.
+        let _ = std::io::stderr().write_all(&block);
+    }
     if !out.status.success() {
         return Err(Error::GhExit {
             target: target.to_string(),

@@ -23,6 +23,8 @@ pub enum Error {
     NotObject {
         path: String,
         what: &'static str,
+        /// What deleting the file loses, as the caller says it.
+        loss: &'static str,
         detail: String,
     },
     /// `gh` could not start.
@@ -98,10 +100,13 @@ impl fmt::Display for Error {
                 "system clock is before 1970, set the system clock".to_string(),
                 Some(cause.to_string()),
             ),
-            Error::NotObject { path, what, detail } => (
-                format!(
-                    "{path} is not a valid {what}. Fix the file, or delete it (its contents are lost)"
-                ),
+            Error::NotObject {
+                path,
+                what,
+                loss,
+                detail,
+            } => (
+                format!("{path} is not a valid {what}. Fix the file, or delete it ({loss})"),
                 Some(detail.clone()),
             ),
             Error::GhSpawn { target, cause } => (
@@ -175,9 +180,9 @@ mod tests {
                 "system clock is before 1970, set the system clock (E_CLOCK): second time provided was later than self".to_string(),
             ),
             (
-                Error::NotObject { path: "/s".into(), what: "record of cleaned issues", detail: "expected a JSON object".into() },
+                Error::NotObject { path: "/s".into(), what: "record of cleaned issues", loss: "its recorded outcomes are lost", detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its contents are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
                 Error::GhSpawn { target: "o".into(), cause: io::Error::new(io::ErrorKind::NotFound, "no such file") },
@@ -206,13 +211,12 @@ mod tests {
         let state = Error::NotObject {
             path: "/s".into(),
             what: "record of picks",
+            loss: "the picks are lost",
             detail: "d".into(),
         };
-        assert!(
-            state
-                .to_string()
-                .starts_with("/s is not a valid record of picks. ")
-        );
+        assert!(state.to_string().starts_with(
+            "/s is not a valid record of picks. Fix the file, or delete it (the picks are lost) "
+        ));
         let rows = Error::GhParse {
             target: "o".into(),
             what: "pull request list",

@@ -77,12 +77,14 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
 
 /// Read a state file. It must hold one JSON object.
 /// `what` names the record in the error, such as `record of cleaned issues`.
-pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
+/// `loss` says what deleting the file loses, such as `its recorded outcomes are lost`.
+pub fn read(path: &Path, what: &'static str, loss: &'static str) -> Result<Json, Error> {
     check_regular_file(path)?;
     let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
     let not_object = |detail: String| Error::NotObject {
         path: path.display().to_string(),
         what,
+        loss,
         detail,
     };
     match serde_json::from_str::<Value>(&text) {
