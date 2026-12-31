@@ -32,7 +32,7 @@ for a in "$@"; do
 done
 [ -z "${STUB_CALLS:-}" ] || echo "$t" >> "$STUB_CALLS"
 [ "$t" != o1 ] || sleep 1
-case " ${STUB_FAIL:-} " in *" $t "*) echo "boom $t" >&2; exit 1 ;; esac
+case " ${STUB_FAIL:-} " in *" $t "*) printf 'boom %s' "$t" >&2; exit 1 ;; esac
 cat "$STUB_DIR/$t.json"
 "#;
 
@@ -348,10 +348,12 @@ fn gh_failure_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["o"], true);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains(
-            "cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
-        )
+        err.contains(
+            "gh messages for o:\ngh printed no message\ncleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
+        ),
+        "stderr: {err}"
     );
 }
 

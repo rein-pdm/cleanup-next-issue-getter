@@ -30,9 +30,16 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
             target: target.to_string(),
             cause: e,
         })?;
-    if !out.stderr.is_empty() {
+    // A failed call always gets a block, because the error sentence points to it.
+    if !out.stderr.is_empty() || !out.status.success() {
         let mut block = format!("gh messages for {target}:\n").into_bytes();
+        if out.stderr.is_empty() {
+            block.extend_from_slice(b"gh printed no message");
+        }
         block.extend_from_slice(&out.stderr);
+        if !block.ends_with(b"\n") {
+            block.push(b'\n');
+        }
         // A closed stderr must not fail the call.
         let _ = std::io::stderr().write_all(&block);
     }

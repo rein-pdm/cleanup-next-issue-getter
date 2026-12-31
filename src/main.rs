@@ -54,11 +54,18 @@ fn run(args: &[String]) -> Result<Output, error::Error> {
     let lists = std::thread::scope(|s| {
         let handles: Vec<_> = targets
             .iter()
-            .map(|t| s.spawn(move || github::list_open_issues(t)))
+            .map(|t| {
+                let call = move || github::list_open_issues(t);
+                (t, std::thread::Builder::new().spawn_scoped(s, call))
+            })
             .collect();
         handles
             .into_iter()
-            .map(|h| h.join().expect("gh call does not panic"))
+            .map(|(t, h)| match h {
+                Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                // No thread for this target, so run its call here.
+                Err(_) => github::list_open_issues(t),
+            })
             .collect::<Vec<_>>()
     });
     let mut urls = Vec::new();
