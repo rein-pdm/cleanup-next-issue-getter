@@ -139,6 +139,16 @@ fn bad_target_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["version=v0.5.0"], false);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_BAD_TARGET)"));
+}
+
+#[test]
+fn gh_bad_json_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.run("{}", "not json", &["o"], false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_GH_PARSE)"));
 }
 
 #[test]
