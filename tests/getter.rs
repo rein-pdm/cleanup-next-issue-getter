@@ -30,7 +30,10 @@ impl Sandbox {
     fn new() -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("cleanup-next-issue-getter-test-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "cleanup-next-issue-getter-test-{}-{n}",
+            std::process::id()
+        ));
         fs::create_dir_all(dir.join("bin")).unwrap();
         fs::create_dir_all(dir.join("state")).unwrap();
         // A fresh run marker pins the state day, so the test does not depend on the clock. Tests change it.
@@ -43,7 +46,11 @@ impl Sandbox {
 
     /// The getter with the stub gh and this folder's state.
     fn command(&self, args: &[&str]) -> Command {
-        let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+        let path = format!(
+            "{}:{}",
+            self.dir.join("bin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cleanup-next-issue-getter"));
         cmd.args(args)
             .env("PATH", path)
@@ -80,17 +87,27 @@ fn stdout(out: &Output) -> serde_json::Value {
 }
 
 fn issue(url: &str, labels: &[&str], body: &str) -> serde_json::Value {
-    let labels: Vec<_> = labels.iter().map(|n| serde_json::json!({"name": n})).collect();
+    let labels: Vec<_> = labels
+        .iter()
+        .map(|n| serde_json::json!({"name": n}))
+        .collect();
     serde_json::json!({"url": url, "labels": labels, "body": body})
 }
 
 #[test]
 fn new_issue_comes_before_stuck() {
     let s = Sandbox::new();
-    let issues = serde_json::json!([issue(&format!("{I}/1"), &[], ""), issue(&format!("{I}/2"), &[], "")]).to_string();
+    let issues = serde_json::json!([
+        issue(&format!("{I}/1"), &[], ""),
+        issue(&format!("{I}/2"), &[], "")
+    ])
+    .to_string();
     let out = s.run(&format!(r#"{{"{I}/1":"started"}}"#), &issues, &["o"], false);
     assert!(out.status.success());
-    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/2"), "retry": false, "none": false}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": format!("{I}/2"), "retry": false, "none": false})
+    );
 }
 
 #[test]
@@ -98,7 +115,10 @@ fn stuck_issue_is_picked_as_retry() {
     let s = Sandbox::new();
     let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
     let out = s.run(&format!(r#"{{"{I}/1":"started"}}"#), &issues, &["o"], false);
-    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/1"), "retry": true, "none": false}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": format!("{I}/1"), "retry": true, "none": false})
+    );
 }
 
 #[test]
@@ -106,7 +126,10 @@ fn retry_outcome_gives_none() {
     let s = Sandbox::new();
     let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
     let out = s.run(&format!(r#"{{"{I}/1":"retry"}}"#), &issues, &["o"], false);
-    assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": "-", "retry": false, "none": true})
+    );
 }
 
 #[test]
@@ -114,13 +137,31 @@ fn many_issues_pick_the_first_unseen_with_one_gh_call() {
     let s = Sandbox::new();
     let urls: Vec<String> = (1..=120).map(|n| format!("{I}/{n}")).collect();
     let rows: Vec<_> = urls.iter().map(|u| issue(u, &[], "")).collect();
-    fs::write(s.dir.join("issues.json"), serde_json::Value::Array(rows).to_string()).unwrap();
-    let seen: serde_json::Map<String, serde_json::Value> = urls[..99].iter().map(|u| (u.clone(), "done".into())).collect();
-    fs::write(s.dir.join("state/2000-01-01.json"), serde_json::Value::Object(seen).to_string()).unwrap();
+    fs::write(
+        s.dir.join("issues.json"),
+        serde_json::Value::Array(rows).to_string(),
+    )
+    .unwrap();
+    let seen: serde_json::Map<String, serde_json::Value> = urls[..99]
+        .iter()
+        .map(|u| (u.clone(), "done".into()))
+        .collect();
+    fs::write(
+        s.dir.join("state/2000-01-01.json"),
+        serde_json::Value::Object(seen).to_string(),
+    )
+    .unwrap();
     let calls = s.dir.join("calls");
-    let out = s.command(&["o"]).env("STUB_CALLS", &calls).output().unwrap();
+    let out = s
+        .command(&["o"])
+        .env("STUB_CALLS", &calls)
+        .output()
+        .unwrap();
     assert!(out.status.success());
-    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/100"), "retry": false, "none": false}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": format!("{I}/100"), "retry": false, "none": false})
+    );
     assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
 }
 
@@ -130,12 +171,19 @@ fn wip_and_design_issues_are_skipped() {
     let issues = serde_json::json!([
         issue(&format!("{I}/1"), &["wip"], ""),
         issue(&format!("{I}/2"), &["design"], ""),
-        issue(&format!("{I}/3"), &[], "🚧 Work in progress: a design under discussion."),
+        issue(
+            &format!("{I}/3"),
+            &[],
+            "🚧 Work in progress: a design under discussion."
+        ),
         issue(&format!("{I}/4"), &["bug"], "Fix it."),
     ])
     .to_string();
     let out = s.run("{}", &issues, &["o"], false);
-    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/4"), "retry": false, "none": false}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": format!("{I}/4"), "retry": false, "none": false})
+    );
 }
 
 #[test]
@@ -143,7 +191,10 @@ fn only_designs_gives_none() {
     let s = Sandbox::new();
     let issues = serde_json::json!([issue(&format!("{I}/1"), &["design", "wip"], "")]).to_string();
     let out = s.run("{}", &issues, &["o"], false);
-    assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": "-", "retry": false, "none": true})
+    );
 }
 
 #[test]
@@ -151,7 +202,10 @@ fn pull_request_urls_are_not_picked() {
     let s = Sandbox::new();
     let issues = serde_json::json!([issue("https://github.com/o/r/pull/5", &[], "")]).to_string();
     let out = s.run("{}", &issues, &["o/r"], false);
-    assert_eq!(stdout(&out), serde_json::json!({"issue": "-", "retry": false, "none": true}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": "-", "retry": false, "none": true})
+    );
 }
 
 #[test]
@@ -160,7 +214,10 @@ fn no_arguments_exit_2() {
     let out = s.run("{}", "[]", &[], false);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&out.stderr).starts_with("cleanup-next-issue-getter: no target given"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .starts_with("cleanup-next-issue-getter: no target given")
+    );
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_USAGE)"));
 }
 
@@ -188,13 +245,22 @@ fn gh_failure_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["o"], true);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(
+            "cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)"
+        )
+    );
 }
 
 #[test]
 fn missing_home_exits_1_with_code_on_stderr() {
     let s = Sandbox::new();
-    let out = s.command(&["o"]).env_remove("REIN_PROJECT_CLEANUP_STATE").env_remove("HOME").output().unwrap();
+    let out = s
+        .command(&["o"])
+        .env_remove("REIN_PROJECT_CLEANUP_STATE")
+        .env_remove("HOME")
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_NO_HOME)"));
@@ -225,7 +291,10 @@ fn missing_run_file_means_no_run() {
     let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
     let out = s.run("{}", &issues, &["o"], false);
     assert!(out.status.success());
-    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/1"), "retry": false, "none": false}));
+    assert_eq!(
+        stdout(&out),
+        serde_json::json!({"issue": format!("{I}/1"), "retry": false, "none": false})
+    );
 }
 
 #[test]
@@ -254,7 +323,12 @@ fn run_file_fifo_exits_1_without_hanging() {
     let run = s.run_file();
     fs::remove_file(&run).unwrap();
     assert!(Command::new("mkfifo").arg(&run).status().unwrap().success());
-    let mut child = s.command(&["o"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = s
+        .command(&["o"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() >= deadline {
@@ -285,7 +359,8 @@ fn run_file_modified_in_future_exits_1() {
     let s = Sandbox::new();
     let run = s.run_file();
     let file = fs::File::options().write(true).open(&run).unwrap();
-    file.set_modified(SystemTime::now() + Duration::from_secs(3600)).unwrap();
+    file.set_modified(SystemTime::now() + Duration::from_secs(3600))
+        .unwrap();
     let out = s.run("{}", "[]", &["o"], false);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());

@@ -26,9 +26,15 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         .args(args)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| Error::GhSpawn { target: target.to_string(), cause: e })?;
+        .map_err(|e| Error::GhSpawn {
+            target: target.to_string(),
+            cause: e,
+        })?;
     if !out.status.success() {
-        return Err(Error::GhExit { target: target.to_string(), status: out.status });
+        return Err(Error::GhExit {
+            target: target.to_string(),
+            status: out.status,
+        });
     }
     Ok(out.stdout)
 }
@@ -38,15 +44,30 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
 pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
     let fields = "url,labels,body";
     let out = if target.contains('/') {
-        gh(&["issue", "list", "-R", target, "--state", "open", "--limit", "1000", "--json", fields], target)?
+        gh(
+            &[
+                "issue", "list", "-R", target, "--state", "open", "--limit", "1000", "--json",
+                fields,
+            ],
+            target,
+        )?
     } else {
-        gh(&["search", "issues", "--owner", target, "--state", "open", "--limit", "1000", "--json", fields], target)?
+        gh(
+            &[
+                "search", "issues", "--owner", target, "--state", "open", "--limit", "1000",
+                "--json", fields,
+            ],
+            target,
+        )?
     };
     let rows: Vec<IssueRow> = parse_rows(&out, target, "issue list")?;
     Ok(rows
         .into_iter()
         .filter(|r| {
-            let wip_label = r.labels.iter().any(|l| l.name == "wip" || l.name == "design");
+            let wip_label = r
+                .labels
+                .iter()
+                .any(|l| l.name == "wip" || l.name == "design");
             let wip_body = r.body.as_deref().unwrap_or("").starts_with(WIP_PREFIX);
             !wip_label && !wip_body
         })
@@ -57,17 +78,28 @@ pub fn list_open_issues(target: &str) -> Result<Vec<String>, Error> {
 
 /// True when the URL ends in `/issues/<number>`, so a pull request never passes.
 pub fn is_issue_url(url: &str) -> bool {
-    let Some((_, number)) = url.rsplit_once("/issues/") else { return false };
+    let Some((_, number)) = url.rsplit_once("/issues/") else {
+        return false;
+    };
     !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Parse the JSON rows `gh` printed. Output that is only whitespace gives no rows.
 /// `what` names the rows in the parse error, such as `issue list`.
-pub fn parse_rows<T: serde::de::DeserializeOwned>(out: &[u8], target: &str, what: &'static str) -> Result<Vec<T>, Error> {
+pub fn parse_rows<T: serde::de::DeserializeOwned>(
+    out: &[u8],
+    target: &str,
+    what: &'static str,
+) -> Result<Vec<T>, Error> {
     if out.iter().all(u8::is_ascii_whitespace) {
         return Ok(Vec::new());
     }
-    serde_json::from_slice(out).map_err(|e| Error::GhParse { target: target.to_string(), what, line: e.line(), column: e.column() })
+    serde_json::from_slice(out).map_err(|e| Error::GhParse {
+        target: target.to_string(),
+        what,
+        line: e.line(),
+        column: e.column(),
+    })
 }
 
 #[cfg(test)]
@@ -79,12 +111,21 @@ mod tests {
     #[test]
     fn parse_rows_reads_many_rows_and_whitespace_and_rejects_bad_json() {
         let rows = vec!["{}"; 100].join(",");
-        let parsed: Vec<Value> = parse_rows(format!("[{rows}]").as_bytes(), "t", "row list").unwrap();
+        let parsed: Vec<Value> =
+            parse_rows(format!("[{rows}]").as_bytes(), "t", "row list").unwrap();
         assert_eq!(parsed.len(), 100);
 
         let empty: Vec<Value> = parse_rows(b" \n\t ", "t", "row list").unwrap();
         assert!(empty.is_empty());
 
-        assert!(matches!(parse_rows::<Value>(b"[", "t", "row list"), Err(Error::GhParse { what: "row list", line: 1, column: 1, .. })));
+        assert!(matches!(
+            parse_rows::<Value>(b"[", "t", "row list"),
+            Err(Error::GhParse {
+                what: "row list",
+                line: 1,
+                column: 1,
+                ..
+            })
+        ));
     }
 }
