@@ -100,7 +100,7 @@ impl fmt::Display for Error {
             ),
             Error::NotObject { path, what, detail } => (
                 format!(
-                    "{path} is not a valid {what}. Fix the file, or delete it (its recorded outcomes are lost)"
+                    "{path} is not a valid {what}. Fix the file, or delete it (its contents are lost)"
                 ),
                 Some(detail.clone()),
             ),
@@ -177,7 +177,7 @@ mod tests {
             (
                 Error::NotObject { path: "/s".into(), what: "record of cleaned issues", detail: "expected a JSON object".into() },
                 "E_STATE_NOT_OBJECT",
-                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
+                "/s is not a valid record of cleaned issues. Fix the file, or delete it (its contents are lost) (E_STATE_NOT_OBJECT): expected a JSON object".to_string(),
             ),
             (
                 Error::GhSpawn { target: "o".into(), cause: io::Error::new(io::ErrorKind::NotFound, "no such file") },
