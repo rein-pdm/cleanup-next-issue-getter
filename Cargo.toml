@@ -2,6 +2,7 @@
 name = "cleanup-next-issue-getter"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 license = "PolyForm-Shield-1.0.0"
 repository = "https://github.com/rein-pdm/cleanup-next-issue-getter"
 description = "Print the next open GitHub issue for rein project cleanup."
