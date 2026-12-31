@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 use std::{
-    env, fs,
+    env, fs, io,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -28,13 +28,10 @@ pub fn open() -> Result<PathBuf, String> {
     let mut day = utc_day(now);
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
     let run = dir.join("run");
-    if modified_within(&run, Duration::from_secs(360 * 60)) {
-        if let Ok(text) = fs::read_to_string(&run) {
-            let d = text.trim_end_matches('\n');
-            if !d.is_empty() {
-                day = d.to_string();
-            }
-        }
+    if let Some(d) = run_day(&run, Duration::from_secs(360 * 60))
+        .map_err(|e| format!("cleanup-next-issue-getter: {}: {e}", run.display()))?
+    {
+        day = d;
     }
 
     let file = dir.join(format!("{day}.json"));
@@ -44,12 +41,29 @@ pub fn open() -> Result<PathBuf, String> {
     Ok(file)
 }
 
-fn modified_within(path: &Path, limit: Duration) -> bool {
-    fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age < limit)
+/// The day in the run file, or `None` when no run is active. Only a missing
+/// run file means no run. Other errors are returned.
+fn run_day(path: &Path, limit: Duration) -> io::Result<Option<String>> {
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let age = meta
+        .modified()?
+        .elapsed()
+        .map_err(|_| io::Error::other("the modification time is in the future"))?;
+    if age >= limit {
+        return Ok(None);
+    }
+    match fs::read_to_string(path) {
+        Ok(text) => {
+            let d = text.trim_end_matches('\n');
+            Ok((!d.is_empty()).then(|| d.to_string()))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Read a state file. It must hold one JSON object.

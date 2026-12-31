@@ -31,7 +31,7 @@ When no issue is left, the output is `{ "issue": "-", "retry": false, "none": tr
 ## Exit codes
 
 - `0`: the JSON output was printed.
-- `1`: a target is bad, or `gh` failed. Nothing is printed to stdout.
+- `1`: a target is bad, `gh` failed, or the run file cannot be read. Nothing is printed to stdout. The error names the file.
 - `2`: no target was given.
 
 ## Requirements
@@ -42,6 +42,8 @@ When no issue is left, the output is `{ "issue": "-", "retry": false, "none": tr
 
 The state folder is `$REIN_PROJECT_CLEANUP_STATE`, or `~/.config/rein/project-cleanup` when that is unset.
 The day is the one in the `run` file while the run is active, otherwise today (UTC).
+A run is active when the `run` file was modified in the last 6 hours. A missing `run` file means no run.
+Any other error reading the `run` file, such as a permission error, a symlink loop, a directory or a modification time in the future, exits 1.
 The state file is `<day>.json`, a JSON object that maps each issue URL to its recorded outcome.
 
 ## Build and test

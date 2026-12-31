@@ -5,9 +5,10 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, SystemTime},
 };
 
 const I: &str = "https://github.com/o/r/issues";
@@ -30,16 +31,20 @@ impl Sandbox {
         let dir = std::env::temp_dir().join(format!("cleanup-next-issue-getter-test-{}-{n}", std::process::id()));
         fs::create_dir_all(dir.join("bin")).unwrap();
         fs::create_dir_all(dir.join("state")).unwrap();
+        // A fresh run marker pins the state day, so the test does not depend on the clock. Tests change it.
+        fs::write(dir.join("state/run"), "2000-01-01\n").unwrap();
         let gh = dir.join("bin/gh");
         fs::write(&gh, GH_STUB).unwrap();
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
         Sandbox { dir }
     }
 
-    /// Write today's state file, then run the getter with the stub issue list.
+    fn run_file(&self) -> PathBuf {
+        self.dir.join("state/run")
+    }
+
+    /// Write the state file for 2000-01-01, then run the getter with the stub issue list.
     fn run(&self, state: &str, issues: &str, args: &[&str], fail: bool) -> Output {
-        // A fresh run marker pins the state day, so the test does not depend on the clock.
-        fs::write(self.dir.join("state/run"), "2000-01-01\n").unwrap();
         fs::write(self.dir.join("state/2000-01-01.json"), state).unwrap();
         let json = self.dir.join("issues.json");
         fs::write(&json, issues).unwrap();
@@ -147,4 +152,53 @@ fn gh_failure_exits_1_with_no_stdout() {
     let out = s.run("{}", "[]", &["o"], true);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+}
+
+/// A run file error exits 1, prints nothing to stdout and names the run file.
+fn assert_run_file_error(out: &Output, run: &Path) {
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(&run.display().to_string()), "stderr: {err}");
+}
+
+#[test]
+fn missing_run_file_means_no_run() {
+    let s = Sandbox::new();
+    fs::remove_file(s.run_file()).unwrap();
+    let issues = serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string();
+    let out = s.run("{}", &issues, &["o"], false);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), serde_json::json!({"issue": format!("{I}/1"), "retry": false, "none": false}));
+}
+
+#[test]
+fn run_file_symlink_loop_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::remove_file(&run).unwrap();
+    std::os::unix::fs::symlink(&run, &run).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run);
+}
+
+#[test]
+fn run_file_directory_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::remove_file(&run).unwrap();
+    fs::create_dir(&run).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run);
+}
+
+#[test]
+fn run_file_modified_in_future_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    let file = fs::File::options().write(true).open(&run).unwrap();
+    file.set_modified(SystemTime::now() + Duration::from_secs(3600)).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("in the future"));
 }
