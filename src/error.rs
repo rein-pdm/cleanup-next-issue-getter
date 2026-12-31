@@ -2,7 +2,7 @@ use std::{fmt, io, path::Path, time::SystemTimeError};
 
 /// Every failure of a run. `code` is stable; `Display` is the one stderr line.
 /// `detail` never holds issue data, only error text or a position.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     BadTarget { target: String },
     NoHome,

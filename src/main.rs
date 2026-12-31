@@ -1,11 +1,11 @@
 //! Print the next open GitHub issue to clean up for rein project cleanup.
 
-mod error;
 mod github;
 mod pick;
 mod state;
 mod target;
 
+use cleanup_next_issue_getter::error;
 use serde::Serialize;
 use std::{env, process::ExitCode};
 
