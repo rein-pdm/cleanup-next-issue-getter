@@ -23,7 +23,7 @@ pub fn open() -> Result<PathBuf, Error> {
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|source| Error::Clock { source })?
+        .map_err(|source| Error::Clock { cause: source })?
         .as_secs();
     let mut day = utc_day(now);
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
