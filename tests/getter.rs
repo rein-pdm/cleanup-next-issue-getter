@@ -294,3 +294,14 @@ fn run_file_modified_in_future_exits_1() {
     assert!(err.contains("(E_RUN_FILE_FUTURE)"), "stderr: {err}");
     assert!(err.contains("in the future"), "stderr: {err}");
 }
+
+#[test]
+fn run_file_text_not_a_day_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::write(&run, "../x\n").unwrap();
+    fs::write(s.dir.join("issues.json"), "[]").unwrap();
+    let out = s.command(&["o"]).output().unwrap();
+    assert_run_file_error(&out, &run, "E_RUN_FILE_DAY");
+    assert!(!s.dir.join("x.json").exists());
+}

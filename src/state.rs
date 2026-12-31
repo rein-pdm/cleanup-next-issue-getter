@@ -63,8 +63,21 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     if age >= limit {
         return Ok(None);
     }
-    let d = text.trim_end_matches('\n');
-    Ok((!d.is_empty()).then(|| d.to_string()))
+    let d = text.trim();
+    if d.is_empty() {
+        return Ok(None);
+    }
+    if !is_day(d) {
+        return Err(Error::RunDay { path: path.display().to_string() });
+    }
+    Ok(Some(d.to_string()))
+}
+
+/// True for `YYYY-MM-DD` with a month 01-12 and a day 01-31. The day is not checked against the month.
+fn is_day(d: &str) -> bool {
+    // Digits are checked first, so the byte slices below are ASCII and cannot panic.
+    let shape = d.len() == 10 && d.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() });
+    shape && ("01"..="12").contains(&&d[5..7]) && ("01"..="31").contains(&&d[8..10])
 }
 
 /// Read a state file. It must hold one JSON object.
