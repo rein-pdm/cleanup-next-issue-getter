@@ -47,7 +47,7 @@ A failed run prints one stderr line with a stable code, listed in [`src/error.rs
 The state folder is `$REIN_PROJECT_CLEANUP_STATE`, or `~/.config/rein/project-cleanup` when that is unset.
 The day is the one in the `run` file while the run is active, otherwise today (UTC).
 A run is active when the `run` file was modified in the last 6 hours. A missing `run` file means no run.
-Any other error reading the `run` file, such as a permission error, a symlink loop, a directory or a modification time in the future, exits 1.
+Any other error reading the `run` file, such as a permission error, a symlink loop, a directory or a modification time in the future, exits 1. A modification time in the future uses `E_RUN_FILE_FUTURE`.
 The state file is `<day>.json`, a JSON object that maps each issue URL to its recorded outcome.
 
 ## Build and test

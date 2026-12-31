@@ -250,6 +250,10 @@ fn run_file_modified_in_future_exits_1() {
     let file = fs::File::options().write(true).open(&run).unwrap();
     file.set_modified(SystemTime::now() + Duration::from_secs(3600)).unwrap();
     let out = s.run("{}", "[]", &["o"], false);
-    assert_run_file_error(&out, &run);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("in the future"));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(&run.display().to_string()), "stderr: {err}");
+    assert!(err.contains("(E_RUN_FILE_FUTURE)"), "stderr: {err}");
+    assert!(err.contains("in the future"), "stderr: {err}");
 }

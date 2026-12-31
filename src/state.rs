@@ -28,7 +28,7 @@ pub fn open() -> Result<PathBuf, Error> {
     let mut day = utc_day(now);
     // shortcut: a run with no record for 6 hours counts as over, upgrade when a pass can wait longer than that between records.
     let run = dir.join("run");
-    if let Some(d) = run_day(&run, Duration::from_secs(360 * 60)).map_err(|e| Error::io(&run, e))? {
+    if let Some(d) = run_day(&run, Duration::from_secs(360 * 60))? {
         day = d;
     }
 
@@ -41,15 +41,15 @@ pub fn open() -> Result<PathBuf, Error> {
 
 /// The day in the run file, or `None` when no run is active. Only a missing
 /// run file means no run. Other errors are returned.
-fn run_day(path: &Path, limit: Duration) -> io::Result<Option<String>> {
+fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     // Read before the age check, so a file that cannot be read is an error at any age.
     let read = fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
     let (text, modified) = match read {
         Ok(read) => read,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(e) => return Err(Error::io(path, e)),
     };
-    let age = modified.elapsed().map_err(|_| io::Error::other("the modification time is in the future"))?;
+    let age = modified.elapsed().map_err(|_| Error::FutureMtime { path: path.display().to_string() })?;
     if age >= limit {
         return Ok(None);
     }

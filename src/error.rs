@@ -13,6 +13,8 @@ pub enum Error {
     NoHome,
     /// A file or folder could not be used.
     Io { path: String, cause: io::Error },
+    /// The run file has a modification time after now.
+    FutureMtime { path: String },
     /// The system clock is before 1970.
     Clock { cause: SystemTimeError },
     /// The state file is not one JSON object, which includes not being JSON at all.
@@ -38,6 +40,7 @@ impl Error {
             Error::BadTarget { .. } => "E_BAD_TARGET",
             Error::NoHome => "E_NO_HOME",
             Error::Io { .. } => "E_IO",
+            Error::FutureMtime { .. } => "E_RUN_FILE_FUTURE",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
             Error::GhSpawn { .. } => "E_GH_SPAWN",
@@ -54,6 +57,7 @@ impl fmt::Display for Error {
             Error::BadTarget { target } => (format!("bad target {target:?}, use owner, owner/repo or a GitHub URL"), None),
             Error::NoHome => ("HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE".to_string(), None),
             Error::Io { path, cause } => (format!("could not use {path}, check its permissions and free disk space"), Some(cause.to_string())),
+            Error::FutureMtime { path } => (format!("{path} has a modification time in the future, check the system clock and the file time"), None),
             Error::Clock { cause } => ("system clock is before 1970, set the system clock".to_string(), Some(cause.to_string())),
             Error::NotObject { path, detail } => (
                 format!("{path} is not a valid record of cleaned issues. Fix the file, or delete it (its recorded outcomes are lost)"),
@@ -93,6 +97,11 @@ mod tests {
                 Error::Io { path: "/p".into(), cause: io::Error::other("denied") },
                 "E_IO",
                 "could not use /p, check its permissions and free disk space (E_IO): denied".to_string(),
+            ),
+            (
+                Error::FutureMtime { path: "/r".into() },
+                "E_RUN_FILE_FUTURE",
+                "/r has a modification time in the future, check the system clock and the file time (E_RUN_FILE_FUTURE)".to_string(),
             ),
             (
                 Error::Clock { cause: clock() },
