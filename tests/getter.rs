@@ -405,6 +405,18 @@ fn stdout_without_reader_exits_1_with_output_code() {
 }
 
 #[test]
+fn non_utf8_state_file_exits_1_with_code_on_stderr() {
+    let s = Sandbox::new();
+    fs::write(s.dir.join("state/2000-01-01.json"), b"\xff").unwrap();
+    let out = s.command(&["o"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("(E_STATE_NOT_OBJECT)"), "stderr: {err}");
+    assert!(err.contains("not UTF-8 text"), "stderr: {err}");
+}
+
+#[test]
 fn gh_bad_json_exits_1_with_code_on_stderr() {
     let s = Sandbox::new();
     let out = s.run("{}", "not json", &["o"], false);

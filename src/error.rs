@@ -71,6 +71,16 @@ impl Error {
     }
 }
 
+/// The advice for an I/O failure, by its kind.
+fn io_advice(kind: io::ErrorKind) -> &'static str {
+    match kind {
+        io::ErrorKind::PermissionDenied => "check its permissions",
+        io::ErrorKind::StorageFull => "free disk space",
+        io::ErrorKind::InvalidData => "fix or delete the file",
+        _ => "fix the cause and run again",
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (sentence, detail) = match self {
@@ -87,7 +97,7 @@ impl fmt::Display for Error {
                 None,
             ),
             Error::Io { path, cause } => (
-                format!("could not use {path}, check its permissions and free disk space"),
+                format!("could not use {path}, {}", io_advice(cause.kind())),
                 Some(cause.to_string()),
             ),
             Error::NotFile { path } => (
@@ -177,7 +187,7 @@ mod tests {
             (
                 Error::Io { path: "/p".into(), cause: io::Error::other("denied") },
                 "E_IO",
-                "could not use /p, check its permissions and free disk space (E_IO): denied".to_string(),
+                "could not use /p, fix the cause and run again (E_IO): denied".to_string(),
             ),
             (
                 Error::NotFile { path: "/r".into() },
@@ -229,6 +239,33 @@ mod tests {
             assert_eq!(err.code(), code);
             assert_eq!(err.to_string(), line);
         }
+    }
+
+    #[test]
+    fn io_advice_follows_the_kind() {
+        let advice = |kind| {
+            Error::Io {
+                path: "/p".into(),
+                cause: io::Error::new(kind, "x"),
+            }
+            .to_string()
+        };
+        assert_eq!(
+            advice(io::ErrorKind::PermissionDenied),
+            "could not use /p, check its permissions (E_IO): x"
+        );
+        assert_eq!(
+            advice(io::ErrorKind::StorageFull),
+            "could not use /p, free disk space (E_IO): x"
+        );
+        assert_eq!(
+            advice(io::ErrorKind::InvalidData),
+            "could not use /p, fix or delete the file (E_IO): x"
+        );
+        assert_eq!(
+            advice(io::ErrorKind::Other),
+            "could not use /p, fix the cause and run again (E_IO): x"
+        );
     }
 
     #[test]
