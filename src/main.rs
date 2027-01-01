@@ -15,8 +15,10 @@ struct Output {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
-    match run(&args).and_then(|out| print(&out)) {
+    match args()
+        .and_then(|args| run(&args))
+        .and_then(|out| print(&out))
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             report(&msg);
@@ -32,6 +34,18 @@ fn main() -> ExitCode {
 /// One stderr line for a failure or a warning. A closed stderr must not fail the run.
 fn report(e: &error::Error) {
     let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+}
+
+/// The arguments after the program name. An argument that is not UTF-8 is a bad target.
+fn args() -> Result<Vec<String>, error::Error> {
+    env::args_os()
+        .skip(1)
+        .map(|a| {
+            a.into_string().map_err(|a| error::Error::BadTarget {
+                target: a.to_string_lossy().into_owned(),
+            })
+        })
+        .collect()
 }
 
 /// `println!` panics when stdout cannot be written, so the write and flush report an error instead.

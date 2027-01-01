@@ -3,9 +3,10 @@
 #![cfg(unix)]
 
 use std::{
+    ffi::OsStr,
     fs,
     os::fd::OwnedFd,
-    os::unix::{fs::PermissionsExt, net::UnixStream},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -365,6 +366,19 @@ fn no_arguments_exit_2() {
 fn bad_target_exits_1_with_no_stdout() {
     let s = Sandbox::new();
     let out = s.run("{}", "[]", &["version=v0.5.0"], false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_BAD_TARGET)"));
+}
+
+#[test]
+fn non_utf8_argument_exits_1_with_bad_target() {
+    let s = Sandbox::new();
+    let out = s
+        .command(&[])
+        .arg(OsStr::from_bytes(b"o\xff"))
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_BAD_TARGET)"));
