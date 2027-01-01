@@ -1,3 +1,5 @@
+//! The target normalizer: owner, owner/repo, or GitHub URL to `owner` or `owner/repo`.
+
 use crate::error::Error;
 
 /// Turn a target (owner, owner/repo, or GitHub URL) into `owner` or `owner/repo`.
