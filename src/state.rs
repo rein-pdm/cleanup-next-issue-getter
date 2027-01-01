@@ -36,7 +36,7 @@ pub fn open() -> Result<PathBuf, Error> {
     }
 
     let file = dir.join(format!("{day}.json"));
-    if !file.exists() {
+    if !file.try_exists().map_err(|e| Error::io(&file, e))? {
         fs::write(&file, "{}").map_err(|e| Error::io(&file, e))?;
     }
     Ok(file)
@@ -63,6 +63,11 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     let (text, modified) = match read {
         Ok(read) => read,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Err(Error::NotText {
+                path: path.display().to_string(),
+            });
+        }
         Err(e) => return Err(Error::io(path, e)),
     };
     let age = modified.elapsed().map_err(|_| Error::FutureMtime {

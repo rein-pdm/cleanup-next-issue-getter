@@ -15,6 +15,8 @@ pub enum Error {
     Io { path: String, cause: io::Error },
     /// The run file or state file exists but is not a regular file, such as a folder or a FIFO.
     NotFile { path: String },
+    /// The run file holds bytes that are not UTF-8 text.
+    NotText { path: String },
     /// The run file has a modification time after now.
     FutureMtime { path: String },
     /// The system clock is before 1970.
@@ -59,6 +61,7 @@ impl Error {
             Error::NoHome => "E_NO_HOME",
             Error::Io { .. } => "E_IO",
             Error::NotFile { .. } => "E_NOT_FILE",
+            Error::NotText { .. } => "E_NOT_TEXT",
             Error::FutureMtime { .. } => "E_RUN_FILE_FUTURE",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
@@ -106,6 +109,10 @@ impl fmt::Display for Error {
             ),
             Error::NotFile { path } => (
                 format!("{path} is not a regular file, move it or delete it"),
+                None,
+            ),
+            Error::NotText { path } => (
+                format!("{path} is not UTF-8 text, fix it or delete it"),
                 None,
             ),
             Error::FutureMtime { path } => (
@@ -197,6 +204,11 @@ mod tests {
                 Error::NotFile { path: "/r".into() },
                 "E_NOT_FILE",
                 "/r is not a regular file, move it or delete it (E_NOT_FILE)".to_string(),
+            ),
+            (
+                Error::NotText { path: "/r".into() },
+                "E_NOT_TEXT",
+                "/r is not UTF-8 text, fix it or delete it (E_NOT_TEXT)".to_string(),
             ),
             (
                 Error::FutureMtime { path: "/r".into() },

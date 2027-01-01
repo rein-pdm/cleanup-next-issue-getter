@@ -414,6 +414,10 @@ fn non_utf8_state_file_exits_1_with_code_on_stderr() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("(E_STATE_NOT_OBJECT)"), "stderr: {err}");
     assert!(err.contains("not UTF-8 text"), "stderr: {err}");
+    assert_eq!(
+        fs::read(s.dir.join("state/2000-01-01.json")).unwrap(),
+        b"\xff"
+    );
 }
 
 #[test]
@@ -565,6 +569,17 @@ fn run_file_modified_in_future_exits_1() {
     assert!(err.contains(&run.display().to_string()), "stderr: {err}");
     assert!(err.contains("(E_RUN_FILE_FUTURE)"), "stderr: {err}");
     assert!(err.contains("in the future"), "stderr: {err}");
+}
+
+#[test]
+fn non_utf8_run_file_exits_1_and_keeps_the_bytes() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    let bytes = [0xff, 0xfe, b'\n'];
+    fs::write(&run, bytes).unwrap();
+    let out = s.run("{}", "[]", &["o"], false);
+    assert_run_file_error(&out, &run, "E_NOT_TEXT");
+    assert_eq!(fs::read(&run).unwrap(), bytes);
 }
 
 #[cfg(target_os = "linux")]
