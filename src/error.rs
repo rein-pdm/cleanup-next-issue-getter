@@ -40,7 +40,7 @@ pub enum Error {
     GhParse {
         target: String,
         what: &'static str,
-        kind: Category,
+        kind: &'static str,
         line: usize,
         column: usize,
     },
@@ -98,7 +98,7 @@ pub(crate) fn json_category(kind: Category) -> &'static str {
     match kind {
         Category::Io => "JSON read failed",
         Category::Syntax => "invalid JSON syntax",
-        Category::Data => "JSON has a value of the wrong type",
+        Category::Data => "JSON has a missing field or a value of the wrong type",
         Category::Eof => "JSON ends too early",
     }
 }
@@ -179,10 +179,7 @@ impl fmt::Display for Error {
                 format!(
                     "gh output for {target} is not the expected {what} JSON, update gh and run again"
                 ),
-                Some(format!(
-                    "{} at line {line} column {column}",
-                    json_category(*kind)
-                )),
+                Some(format!("{kind} at line {line} column {column}")),
             ),
             Error::Output { cause } => (
                 "could not write the result to stdout, check where stdout goes and free disk space"
@@ -267,7 +264,7 @@ mod tests {
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
             (
-                Error::GhParse { target: "o".into(), what: "issue list", kind: Category::Syntax, line: 1, column: 1 },
+                Error::GhParse { target: "o".into(), what: "issue list", kind: json_category(Category::Syntax), line: 1, column: 1 },
                 "E_GH_PARSE",
                 "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): invalid JSON syntax at line 1 column 1".to_string(),
             ),
@@ -321,7 +318,7 @@ mod tests {
         assert_eq!(json_category(Category::Syntax), "invalid JSON syntax");
         assert_eq!(
             json_category(Category::Data),
-            "JSON has a value of the wrong type"
+            "JSON has a missing field or a value of the wrong type"
         );
         assert_eq!(json_category(Category::Eof), "JSON ends too early");
     }
@@ -353,7 +350,7 @@ mod tests {
         let rows = Error::GhParse {
             target: "o".into(),
             what: "pull request list",
-            kind: Category::Syntax,
+            kind: json_category(Category::Syntax),
             line: 1,
             column: 1,
         };

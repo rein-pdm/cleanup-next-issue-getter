@@ -1,4 +1,4 @@
-use crate::error::{Error, GH_NO_MESSAGE};
+use crate::error::{Error, GH_NO_MESSAGE, json_category};
 use serde::Deserialize;
 use std::{io::Write, process::Command};
 
@@ -110,7 +110,7 @@ pub fn parse_rows<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(out).map_err(|e| Error::GhParse {
         target: target.to_string(),
         what,
-        kind: e.classify(),
+        kind: json_category(e.classify()),
         line: e.line(),
         column: e.column(),
     })
@@ -120,7 +120,7 @@ pub fn parse_rows<T: serde::de::DeserializeOwned>(
 mod tests {
     use super::parse_rows;
     use crate::error::Error;
-    use serde_json::{Value, error::Category};
+    use serde_json::Value;
 
     #[test]
     fn parse_rows_reads_many_rows_and_whitespace_and_rejects_bad_json() {
@@ -136,7 +136,7 @@ mod tests {
             parse_rows::<Value>(b"[", "t", "row list"),
             Err(Error::GhParse {
                 what: "row list",
-                kind: Category::Eof,
+                kind: "JSON ends too early",
                 line: 1,
                 column: 1,
                 ..
@@ -150,7 +150,9 @@ mod tests {
         let err = parse_rows::<u32>(b"[\"SECRET\"]", "t", "row list").unwrap_err();
         let text = err.to_string();
         assert!(
-            text.contains("JSON has a value of the wrong type at line 1 column "),
+            text.contains(
+                "JSON has a missing field or a value of the wrong type at line 1 column "
+            ),
             "{text}"
         );
         assert!(!text.contains("SECRET"), "{text}");
