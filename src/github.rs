@@ -150,9 +150,7 @@ mod tests {
         let err = parse_rows::<u32>(b"[\"SECRET\"]", "t", "row list").unwrap_err();
         let text = err.to_string();
         assert!(
-            text.contains(
-                "JSON has a missing field or a value of the wrong type at line 1 column "
-            ),
+            text.contains("JSON does not match the expected shape at line 1 column "),
             "{text}"
         );
         assert!(!text.contains("SECRET"), "{text}");

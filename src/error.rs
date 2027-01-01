@@ -98,7 +98,7 @@ pub(crate) fn json_category(kind: Category) -> &'static str {
     match kind {
         Category::Io => "JSON read failed",
         Category::Syntax => "invalid JSON syntax",
-        Category::Data => "JSON has a missing field or a value of the wrong type",
+        Category::Data => "JSON does not match the expected shape",
         Category::Eof => "JSON ends too early",
     }
 }
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(json_category(Category::Syntax), "invalid JSON syntax");
         assert_eq!(
             json_category(Category::Data),
-            "JSON has a missing field or a value of the wrong type"
+            "JSON does not match the expected shape"
         );
         assert_eq!(json_category(Category::Eof), "JSON ends too early");
     }
