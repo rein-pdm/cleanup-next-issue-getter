@@ -572,6 +572,17 @@ fn run_file_modified_in_future_exits_1() {
 }
 
 #[test]
+fn run_file_text_not_a_day_exits_1() {
+    let s = Sandbox::new();
+    let run = s.run_file();
+    fs::write(&run, "../x\n").unwrap();
+    fs::write(s.dir.join("issues.json"), "[]").unwrap();
+    let out = s.command(&["o"]).output().unwrap();
+    assert_run_file_error(&out, &run, "E_RUN_FILE_DAY");
+    assert!(!s.dir.join("x.json").exists());
+}
+
+#[test]
 fn non_utf8_run_file_exits_1_and_keeps_the_bytes() {
     let s = Sandbox::new();
     let run = s.run_file();

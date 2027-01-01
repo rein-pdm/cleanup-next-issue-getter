@@ -19,6 +19,8 @@ pub enum Error {
     NotText { path: String },
     /// The run file has a modification time after now.
     FutureMtime { path: String },
+    /// The run file text is not a `YYYY-MM-DD` day. The text is never printed.
+    RunDay { path: String },
     /// The system clock is before 1970.
     Clock { cause: SystemTimeError },
     /// The state file is not one JSON object, which includes not being JSON at all.
@@ -63,6 +65,7 @@ impl Error {
             Error::NotFile { .. } => "E_NOT_FILE",
             Error::NotText { .. } => "E_NOT_TEXT",
             Error::FutureMtime { .. } => "E_RUN_FILE_FUTURE",
+            Error::RunDay { .. } => "E_RUN_FILE_DAY",
             Error::Clock { .. } => "E_CLOCK",
             Error::NotObject { .. } => "E_STATE_NOT_OBJECT",
             Error::GhSpawn { .. } => "E_GH_SPAWN",
@@ -119,6 +122,10 @@ impl fmt::Display for Error {
                 format!(
                     "{path} has a modification time in the future, check the system clock and the file time"
                 ),
+                None,
+            ),
+            Error::RunDay { path } => (
+                format!("{path} does not hold a YYYY-MM-DD day, fix the file or delete it"),
                 None,
             ),
             Error::Clock { cause } => (
@@ -214,6 +221,11 @@ mod tests {
                 Error::FutureMtime { path: "/r".into() },
                 "E_RUN_FILE_FUTURE",
                 "/r has a modification time in the future, check the system clock and the file time (E_RUN_FILE_FUTURE)".to_string(),
+            ),
+            (
+                Error::RunDay { path: "/r".into() },
+                "E_RUN_FILE_DAY",
+                "/r does not hold a YYYY-MM-DD day, fix the file or delete it (E_RUN_FILE_DAY)".to_string(),
             ),
             (
                 Error::Clock { cause: clock() },
