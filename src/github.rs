@@ -1,4 +1,4 @@
-use crate::error::{Error, GH_NO_MESSAGE};
+use crate::error::{Error, GH_NO_MESSAGE, json_category};
 use serde::Deserialize;
 use std::{io::Write, process::Command};
 
@@ -110,6 +110,7 @@ pub fn parse_rows<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(out).map_err(|e| Error::GhParse {
         target: target.to_string(),
         what,
+        kind: json_category(e.classify()),
         line: e.line(),
         column: e.column(),
     })
@@ -135,10 +136,31 @@ mod tests {
             parse_rows::<Value>(b"[", "t", "row list"),
             Err(Error::GhParse {
                 what: "row list",
+                kind: "JSON ends too early",
                 line: 1,
                 column: 1,
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn parse_error_names_the_category_but_not_the_input() {
+        // serde quotes the value in its own message, so the value must stay out of ours.
+        let err = parse_rows::<u32>(b"[\"SECRET\"]", "t", "row list").unwrap_err();
+        let text = err.to_string();
+        assert!(
+            text.contains("JSON does not match the expected shape at line 1 column "),
+            "{text}"
+        );
+        assert!(!text.contains("SECRET"), "{text}");
+
+        let text = parse_rows::<Value>(b"not json", "t", "row list")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            text.contains("invalid JSON syntax at line 1 column 2"),
+            "{text}"
+        );
     }
 }
