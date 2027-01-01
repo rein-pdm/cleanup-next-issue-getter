@@ -38,6 +38,8 @@ pub enum Error {
         line: usize,
         column: usize,
     },
+    /// The result could not be written to stdout.
+    Output { cause: io::Error },
 }
 
 impl std::error::Error for Error {}
@@ -64,6 +66,7 @@ impl Error {
             Error::GhExit { .. } => "E_GH",
             Error::GhParse { .. } => "E_GH_PARSE",
             Error::ThreadSpawn { .. } => "E_THREAD_SPAWN",
+            Error::Output { .. } => "E_OUTPUT",
         }
     }
 }
@@ -134,6 +137,11 @@ impl fmt::Display for Error {
                     "gh output for {target} is not the expected {what} JSON, update gh and run again"
                 ),
                 Some(format!("line {line} column {column}")),
+            ),
+            Error::Output { cause } => (
+                "could not write the result to stdout, check where stdout goes and free disk space"
+                    .to_string(),
+                Some(cause.to_string()),
             ),
         };
         write!(f, "{sentence} ({})", self.code())?;
@@ -210,6 +218,11 @@ mod tests {
                 Error::ThreadSpawn { target: "o".into(), cause: io::Error::other("no memory") },
                 "E_THREAD_SPAWN",
                 "no thread for o, running its gh call alone (E_THREAD_SPAWN): no memory".to_string(),
+            ),
+            (
+                Error::Output { cause: io::Error::other("broken pipe") },
+                "E_OUTPUT",
+                "could not write the result to stdout, check where stdout goes and free disk space (E_OUTPUT): broken pipe".to_string(),
             ),
         ];
         for (err, code, line) in cases {

@@ -4,7 +4,8 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::fd::OwnedFd,
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -367,6 +368,26 @@ fn bad_target_exits_1_with_no_stdout() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("(E_BAD_TARGET)"));
+}
+
+#[test]
+fn stdout_without_reader_exits_1_with_output_code() {
+    let s = Sandbox::new();
+    fs::write(s.dir.join("state/2000-01-01.json"), "{}").unwrap();
+    fs::write(
+        s.dir.join("issues.json"),
+        serde_json::json!([issue(&format!("{I}/1"), &[], "")]).to_string(),
+    )
+    .unwrap();
+    let (reader, writer) = UnixStream::pair().unwrap();
+    drop(reader);
+    let out = s
+        .command(&["o"])
+        .stdout(Stdio::from(OwnedFd::from(writer)))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("(E_OUTPUT)"));
 }
 
 #[test]

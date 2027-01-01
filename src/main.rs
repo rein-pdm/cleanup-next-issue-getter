@@ -16,14 +16,8 @@ struct Output {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    match run(&args) {
-        Ok(out) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&out).expect("output serializes")
-            );
-            ExitCode::SUCCESS
-        }
+    match run(&args).and_then(|out| print(&out)) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             report(&msg);
             ExitCode::from(if matches!(msg, error::Error::Usage) {
@@ -38,6 +32,15 @@ fn main() -> ExitCode {
 /// One stderr line for a failure or a warning. A closed stderr must not fail the run.
 fn report(e: &error::Error) {
     let _ = writeln!(std::io::stderr(), "cleanup-next-issue-getter: {e}");
+}
+
+/// `println!` panics when stdout cannot be written, so the write and flush report an error instead.
+fn print(out: &Output) -> Result<(), error::Error> {
+    let text = serde_json::to_string_pretty(out).expect("output serializes");
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{text}")
+        .and_then(|()| stdout.flush())
+        .map_err(|cause| error::Error::Output { cause })
 }
 
 fn run(args: &[String]) -> Result<Output, error::Error> {
