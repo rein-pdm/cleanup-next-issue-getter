@@ -1,3 +1,5 @@
+//! The target normalizer: owner, owner/repo, or GitHub URL to `owner` or `owner/repo`.
+
 use crate::error::Error;
 
 /// Turn a target (owner, owner/repo, or GitHub URL) into `owner` or `owner/repo`.
@@ -20,7 +22,9 @@ pub fn normalize(raw: &str) -> Result<String, Error> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     };
     if parts.len() > 2 || !parts.iter().all(valid_part) {
-        return Err(Error::BadTarget { target: raw.to_string() });
+        return Err(Error::BadTarget {
+            target: raw.to_string(),
+        });
     }
     Ok(t.to_string())
 }
@@ -37,8 +41,14 @@ mod tests {
 
     #[test]
     fn strips_url_parts() {
-        assert_eq!(normalize("https://github.com/fideslayer/web/").unwrap(), "fideslayer/web");
-        assert_eq!(normalize("https://www.github.com/fideslayer/web.git").unwrap(), "fideslayer/web");
+        assert_eq!(
+            normalize("https://github.com/fideslayer/web/").unwrap(),
+            "fideslayer/web"
+        );
+        assert_eq!(
+            normalize("https://www.github.com/fideslayer/web.git").unwrap(),
+            "fideslayer/web"
+        );
     }
 
     #[test]
