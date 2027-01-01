@@ -21,13 +21,16 @@ pub fn next(urls: &[String], seen: &serde_json::Map<String, Value>) -> Option<Pi
             best = Some((rank, url));
         }
     }
-    best.map(|(rank, url)| Pick { issue: url.clone(), retry: rank == 1 })
+    best.map(|(rank, url)| Pick {
+        issue: url.clone(),
+        retry: rank == 1,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{next, Pick};
-    use serde_json::{json, Map, Value};
+    use super::{Pick, next};
+    use serde_json::{Map, Value, json};
 
     fn map(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
@@ -37,14 +40,26 @@ mod tests {
     fn new_issue_comes_before_stuck() {
         let urls = vec!["a/issues/1".to_string(), "a/issues/2".to_string()];
         let seen = map(json!({"a/issues/1": "started"}));
-        assert_eq!(next(&urls, &seen), Some(Pick { issue: "a/issues/2".into(), retry: false }));
+        assert_eq!(
+            next(&urls, &seen),
+            Some(Pick {
+                issue: "a/issues/2".into(),
+                retry: false
+            })
+        );
     }
 
     #[test]
     fn stuck_issue_is_picked_as_retry() {
         let urls = vec!["a/issues/1".to_string()];
         let seen = map(json!({"a/issues/1": "started"}));
-        assert_eq!(next(&urls, &seen), Some(Pick { issue: "a/issues/1".into(), retry: true }));
+        assert_eq!(
+            next(&urls, &seen),
+            Some(Pick {
+                issue: "a/issues/1".into(),
+                retry: true
+            })
+        );
     }
 
     #[test]

@@ -9,13 +9,16 @@ use std::{
 pub type Json = Map<String, Value>;
 
 pub fn home() -> Result<PathBuf, Error> {
-    env::var("HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(Error::NoHome)
+    env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or(Error::NoHome)
 }
 
 /// Open today's state file, creating it when missing. The day comes from the
 /// run file while the run is active, the same as the pr-pick state folder.
 pub fn open() -> Result<PathBuf, Error> {
-    let dir = match env::var("REIN_PROJECT_CLEANUP_STATE").ok().filter(|v| !v.is_empty()) {
+    let dir = match env::var_os("REIN_PROJECT_CLEANUP_STATE").filter(|v| !v.is_empty()) {
         Some(v) => PathBuf::from(v),
         None => home()?.join(".config/rein/project-cleanup"),
     };
@@ -43,7 +46,9 @@ pub fn open() -> Result<PathBuf, Error> {
 /// A metadata error is left to the read, which reports it.
 fn check_regular_file(path: &Path) -> Result<(), Error> {
     match fs::metadata(path) {
-        Ok(m) if !m.is_file() => Err(Error::NotFile { path: path.display().to_string() }),
+        Ok(m) if !m.is_file() => Err(Error::NotFile {
+            path: path.display().to_string(),
+        }),
         _ => Ok(()),
     }
 }
@@ -53,14 +58,21 @@ fn check_regular_file(path: &Path) -> Result<(), Error> {
 fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
     check_regular_file(path)?;
     // Read before the age check, so a file that cannot be read is an error at any age.
-    let read = fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
+    let read =
+        fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
     let (text, modified) = match read {
         Ok(read) => read,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(Error::NotText { path: path.display().to_string() }),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Err(Error::NotText {
+                path: path.display().to_string(),
+            });
+        }
         Err(e) => return Err(Error::io(path, e)),
     };
-    let age = modified.elapsed().map_err(|_| Error::FutureMtime { path: path.display().to_string() })?;
+    let age = modified.elapsed().map_err(|_| Error::FutureMtime {
+        path: path.display().to_string(),
+    })?;
     if age >= limit {
         return Ok(None);
     }
@@ -72,15 +84,26 @@ fn run_day(path: &Path, limit: Duration) -> Result<Option<String>, Error> {
 /// `what` names the record in the error, such as `record of cleaned issues`.
 pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
     check_regular_file(path)?;
-    let not_object = |detail: String| Error::NotObject { path: path.display().to_string(), what, detail };
-    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
-        io::ErrorKind::InvalidData => not_object("not UTF-8 text".to_string()),
-        _ => Error::io(path, e),
-    })?;
+    let not_object = |detail: String| Error::NotObject {
+        path: path.display().to_string(),
+        what,
+        detail,
+    };
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Err(not_object("not UTF-8 text".to_string()));
+        }
+        Err(e) => return Err(Error::io(path, e)),
+    };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(not_object("expected a JSON object".to_string())),
-        Err(e) => Err(not_object(format!("line {} column {}", e.line(), e.column()))),
+        Err(e) => Err(not_object(format!(
+            "line {} column {}",
+            e.line(),
+            e.column()
+        ))),
     }
 }
 
