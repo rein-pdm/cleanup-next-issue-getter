@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::error::{Error, GH_NO_MESSAGE};
 use serde::Deserialize;
 use std::{io::Write, process::Command};
 
@@ -32,7 +32,7 @@ pub fn gh(args: &[&str], target: &str) -> Result<Vec<u8>, Error> {
         })?;
     let mut messages = out.stderr;
     if !out.status.success() && messages.trim_ascii().is_empty() {
-        messages = b"gh printed no message, run `gh auth status` and run again".to_vec();
+        messages = GH_NO_MESSAGE.as_bytes().to_vec();
     }
     if !messages.is_empty() {
         let mut block = format!("gh messages for {target}:\n").into_bytes();

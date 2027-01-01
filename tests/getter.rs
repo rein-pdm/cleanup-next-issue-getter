@@ -433,7 +433,7 @@ fn gh_failure_exits_1_with_no_stdout() {
     assert!(out.stdout.is_empty());
     let err = String::from_utf8_lossy(&out.stderr);
     for line in [
-        "gh messages for o:\ngh printed no message, run `gh auth status` and run again\n",
+        "gh messages for o:\ngh printed no message, run `gh auth status` and run again (E_GH)\n",
         "cleanup-next-issue-getter: gh failed for o, see the gh message above (E_GH)",
     ] {
         assert!(err.contains(line), "stderr: {err}");

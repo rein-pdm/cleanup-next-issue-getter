@@ -71,6 +71,10 @@ impl Error {
     }
 }
 
+/// The gh message when gh fails without printing one. It ends with the code, as the other messages do.
+pub(crate) const GH_NO_MESSAGE: &str =
+    "gh printed no message, run `gh auth status` and run again (E_GH)";
+
 /// The advice for an I/O failure, by its kind.
 fn io_advice(kind: io::ErrorKind) -> &'static str {
     match kind {
