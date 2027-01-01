@@ -430,6 +430,19 @@ fn gh_bad_json_exits_1_with_code_on_stderr() {
 }
 
 #[test]
+fn truncated_state_file_names_the_category_on_stderr() {
+    let s = Sandbox::new();
+    let out = s.run("{", "[]", &["o"], false);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("(E_STATE_NOT_OBJECT)"), "stderr: {err}");
+    assert!(
+        err.contains("JSON ends too early at line 1 column"),
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn gh_failure_exits_1_with_no_stdout() {
     let s = Sandbox::new();
     let out = s.run("{}", "[]", &["o"], true);
@@ -626,7 +639,7 @@ fn every_bad_target_is_reported() {
     let err = String::from_utf8_lossy(&out.stderr);
     for t in ["a b", "c d"] {
         assert!(
-            err.contains(&format!("bad target \"{t}\"")),
+            err.contains(&format!("target \"{t}\" is not an owner")),
             "stderr: {err}"
         );
     }

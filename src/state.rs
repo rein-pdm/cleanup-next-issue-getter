@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::error::{Error, json_category};
 use serde_json::{Map, Value};
 use std::{
     env, fs, io,
@@ -122,7 +122,8 @@ pub fn read(path: &Path, what: &'static str) -> Result<Json, Error> {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(not_object("expected a JSON object".to_string())),
         Err(e) => Err(not_object(format!(
-            "line {} column {}",
+            "{} at line {} column {}",
+            json_category(e.classify()),
             e.line(),
             e.column()
         ))),

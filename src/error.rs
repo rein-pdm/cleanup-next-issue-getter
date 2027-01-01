@@ -1,3 +1,4 @@
+use serde_json::error::Category;
 use std::{fmt, io, path::Path, process::ExitStatus, time::SystemTimeError};
 
 /// Every failure of a run. `code` is stable; `Display` is the one stderr line.
@@ -35,10 +36,11 @@ pub enum Error {
     GhExit { target: String, status: ExitStatus },
     /// No thread could start for a target. Its `gh` call runs on the main thread.
     ThreadSpawn { target: String, cause: io::Error },
-    /// The `gh` output is not JSON, or not the expected rows. Only the position is kept.
+    /// The `gh` output is not JSON, or not the expected rows. Only the position and the failure category are kept.
     GhParse {
         target: String,
         what: &'static str,
+        kind: Category,
         line: usize,
         column: usize,
     },
@@ -91,6 +93,16 @@ fn io_advice(kind: io::ErrorKind) -> &'static str {
     }
 }
 
+/// The words for a JSON failure kind, shared by the state and gh parse errors. serde's own message is never printed, because it can quote input.
+pub(crate) fn json_category(kind: Category) -> &'static str {
+    match kind {
+        Category::Io => "JSON read failed",
+        Category::Syntax => "invalid JSON syntax",
+        Category::Data => "JSON has a value of the wrong type",
+        Category::Eof => "JSON ends too early",
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (sentence, detail) = match self {
@@ -99,7 +111,9 @@ impl fmt::Display for Error {
                 None,
             ),
             Error::BadTarget { target } => (
-                format!("bad target {target:?}, use owner, owner/repo or a GitHub URL"),
+                format!(
+                    "target {target:?} is not an owner, owner/repo or GitHub URL, pass one of these forms"
+                ),
                 None,
             ),
             Error::NoHome => (
@@ -158,13 +172,17 @@ impl fmt::Display for Error {
             Error::GhParse {
                 target,
                 what,
+                kind,
                 line,
                 column,
             } => (
                 format!(
                     "gh output for {target} is not the expected {what} JSON, update gh and run again"
                 ),
-                Some(format!("line {line} column {column}")),
+                Some(format!(
+                    "{} at line {line} column {column}",
+                    json_category(*kind)
+                )),
             ),
             Error::Output { cause } => (
                 "could not write the result to stdout, check where stdout goes and free disk space"
@@ -182,7 +200,8 @@ impl fmt::Display for Error {
 
 #[cfg(test)]
 mod tests {
-    use super::Error;
+    use super::{Error, json_category};
+    use serde_json::error::Category;
     use std::{
         io,
         time::{Duration, UNIX_EPOCH},
@@ -200,7 +219,7 @@ mod tests {
         let exit = || std::os::unix::process::ExitStatusExt::from_raw(3 << 8);
         let cases = [
             (Error::Usage, "E_USAGE", "no target given, pass at least one owner or owner/repo (E_USAGE)".to_string()),
-            (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "bad target \"x\", use owner, owner/repo or a GitHub URL (E_BAD_TARGET)".to_string()),
+            (Error::BadTarget { target: "x".into() }, "E_BAD_TARGET", "target \"x\" is not an owner, owner/repo or GitHub URL, pass one of these forms (E_BAD_TARGET)".to_string()),
             (Error::NoHome, "E_NO_HOME", "HOME is not set or is empty, set HOME or REIN_PROJECT_CLEANUP_STATE (E_NO_HOME)".to_string()),
             (
                 Error::Io { path: "/p".into(), cause: io::Error::other("denied") },
@@ -248,9 +267,9 @@ mod tests {
                 "gh failed for o, see the gh message above (E_GH): exit status: 3".to_string(),
             ),
             (
-                Error::GhParse { target: "o".into(), what: "issue list", line: 1, column: 1 },
+                Error::GhParse { target: "o".into(), what: "issue list", kind: Category::Syntax, line: 1, column: 1 },
                 "E_GH_PARSE",
-                "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): line 1 column 1".to_string(),
+                "gh output for o is not the expected issue list JSON, update gh and run again (E_GH_PARSE): invalid JSON syntax at line 1 column 1".to_string(),
             ),
             (
                 Error::ThreadSpawn { target: "o".into(), cause: io::Error::other("no memory") },
@@ -297,6 +316,17 @@ mod tests {
     }
 
     #[test]
+    fn json_words_name_each_category() {
+        assert_eq!(json_category(Category::Io), "JSON read failed");
+        assert_eq!(json_category(Category::Syntax), "invalid JSON syntax");
+        assert_eq!(
+            json_category(Category::Data),
+            "JSON has a value of the wrong type"
+        );
+        assert_eq!(json_category(Category::Eof), "JSON ends too early");
+    }
+
+    #[test]
     fn install_advice_is_only_for_a_missing_gh() {
         let spawn = Error::GhSpawn {
             target: "o".into(),
@@ -323,6 +353,7 @@ mod tests {
         let rows = Error::GhParse {
             target: "o".into(),
             what: "pull request list",
+            kind: Category::Syntax,
             line: 1,
             column: 1,
         };
